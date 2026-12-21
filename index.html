@@ -91,7 +91,7 @@ const pid = v => `${pos.b}.${pos.c}.${v}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const spans = v => document.querySelectorAll(`main .yv-v[v="${CSS.escape(v)}"]`);
 
-let verses = [], idx = 0, seq = 0, sheetOpen = false;
+let verses = [], idx = 0, seq = 0, sheetOpen = false, anchor = null, selectedAt = 0;
 const cache = new Map();
 if (S.focus === false) document.body.classList.remove('focus');
 
@@ -153,6 +153,7 @@ async function load(b, c, want = 'first') {
   if (my !== seq) return; // a newer chapter was requested meanwhile
   $('main').innerHTML = cache.get(key);
   verses = [...new Set([...document.querySelectorAll('main .yv-v[v]')].map(e => e.getAttribute('v')))];
+  anchor = null;
   idx = want === 'last' ? verses.length - 1 : Math.max(0, verses.indexOf(want));
   scrollTo(0, 0);
   focusVerse(false);
@@ -161,19 +162,53 @@ async function load(b, c, want = 'first') {
 
 function focusVerse(smooth = true) {
   document.querySelectorAll('main .on').forEach(e => e.classList.remove('on'));
-  const els = spans(verses[idx] ?? '');
-  els.forEach(e => e.classList.add('on'));
-  els[0]?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+  selection().forEach(v => spans(v).forEach(e => e.classList.add('on')));
+
+  spans(verses[idx] ?? '')[0]?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
   pos.v = verses[idx];
   save();
   syncBar();
 }
 
-const syncBar = () => { $('#hlbtn').textContent = spans(verses[idx] ?? '')[0]?.classList.contains('hl') ? 'Unhighlight' : 'Highlight'; };
+// Selected verses: from the anchor (when extending) to the current verse, in reading order.
+function selection() {
+  const a = anchor ?? idx;
+  return verses.slice(Math.min(a, idx), Math.max(a, idx) + 1);
+}
 
-function step(d) {
+// The selection as one passage id: "JHN.3.16" or "JHN.3.16-18".
+function selectionPid() {
+  const sel = selection();
+  const first = sel[0].split('-')[0];
+  const last = sel.at(-1).split('-').at(-1);
+  return pid(first === last ? first : `${first}-${last}`);
+}
+
+const selectionLabel = () => `${book(pos.b)[1]} ${pos.c}:${selectionPid().split('.')[2].replace('-', '–')}`;
+const selectedSpans = () => selection().flatMap(v => [...spans(v)]);
+const allHighlighted = els => els.length > 0 && els.every(e => e.classList.contains('hl'));
+
+const syncBar = () => { $('#hlbtn').textContent = allHighlighted(selectedSpans()) ? 'Unhighlight' : 'Highlight'; };
+
+// Move one verse. With extend, grow the selection instead (within this chapter: passages can't span chapters).
+function step(d, extend = false) {
   const n = idx + d;
-  if (n >= 0 && n < verses.length) { idx = n; return focusVerse(); }
+  const inside = n >= 0 && n < verses.length;
+
+  if (extend) {
+    if (!inside) {
+      return;
+    }
+
+    anchor ??= idx;
+  } else {
+    anchor = null;
+  }
+
+  if (inside) {
+    idx = n;
+    return focusVerse();
+  }
   chapter(d, d < 0 ? 'last' : 'first');
 }
 
@@ -215,20 +250,35 @@ async function loadHighlights() {
 }
 
 async function toggleHighlight() {
-  const v = verses[idx], els = spans(v), on = els[0]?.classList.contains('hl');
-  if (!v) return;
+  if (!verses.length) {
+    return;
+  }
+
+  const passage = selectionPid();
+  const els = selectedSpans();
+  const on = allHighlighted(els);
+
   try {
-    if (on) await api('DELETE', `/v1/highlights/${pid(v)}?bible_id=${BIBLE}`, { auth: true });
-    else await api('POST', '/v1/highlights', { auth: true, body: { request_id: uuid(), highlight: { bible_id: BIBLE, passage_id: pid(v), color: COLOR } } });
+    if (on) {
+      await api('DELETE', `/v1/highlights/${passage}?bible_id=${BIBLE}`, { auth: true });
+    } else {
+      await api('POST', '/v1/highlights', { auth: true, body: { request_id: uuid(), highlight: { bible_id: BIBLE, passage_id: passage, color: COLOR } } });
+    }
+
     els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
     syncBar();
-  } catch (e) { toast(e.message); }
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function openNote() {
-  const v = verses[idx], passage = pid(v);
-  if (!v) return;
-  sheet(`<b>${book(pos.b)[1]} ${pos.c}:${v}</b><div id="notes" class="dim"></div>
+  if (!verses.length) {
+    return;
+  }
+
+  const passage = selectionPid();
+  sheet(`<b>${selectionLabel()}</b><div id="notes" class="dim"></div>
          <textarea id="nt" placeholder="Write a note… (⌘↵ save, esc close)"></textarea>`);
   $('#nt').focus();
   $('#nt').onkeydown = async e => {
@@ -333,7 +383,7 @@ function setup() {
 
 function help() {
   const rows = [['→ j space', 'next verse'], ['← k', 'previous verse'], ['] ⇧→', 'next chapter'], ['[ ⇧←', 'previous chapter'],
-    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight'], ['n', 'note on this verse'], ['f', 'toggle focus dimming'],
+    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['f', 'toggle focus dimming'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
 }
@@ -348,11 +398,19 @@ function toast(m) {
 
 // ── Input ────────────────────────────────────────────────────────────────────
 addEventListener('keydown', e => {
-  if (e.key === 'Escape') return closeSheet();
+  if (e.key === 'Escape') {
+    if (sheetOpen) {
+      return closeSheet();
+    }
+
+    anchor = null; // esc with no sheet open drops a multi-verse selection
+    return focusVerse();
+  }
+
   if (sheetOpen || e.metaKey || e.ctrlKey || e.altKey || !S.appKey) return;
   const act = {
-    ArrowRight: () => e.shiftKey ? chapter(1) : step(1), ArrowDown: () => step(1), j: () => step(1), ' ': () => step(1),
-    ArrowLeft: () => e.shiftKey ? chapter(-1) : step(-1), ArrowUp: () => step(-1), k: () => step(-1),
+    ArrowRight: () => e.shiftKey ? chapter(1) : step(1), ArrowDown: () => step(1, e.shiftKey), j: () => step(1), J: () => step(1, true), ' ': () => step(1),
+    ArrowLeft: () => e.shiftKey ? chapter(-1) : step(-1), ArrowUp: () => step(-1, e.shiftKey), k: () => step(-1), K: () => step(-1, true),
     ']': () => chapter(1), '[': () => chapter(-1),
     g: search, '/': search, h: toggleHighlight, n: openNote, ',': setup, '?': help,
     f: () => { S.focus = document.body.classList.toggle('focus'); save(); },
@@ -363,10 +421,46 @@ addEventListener('keydown', e => {
 });
 
 $('main').onclick = e => {
-  if (sheetOpen) return closeSheet();
+  if (sheetOpen) {
+    return closeSheet();
+  }
+
   const el = e.target.closest('.yv-v[v]');
-  if (!el || getSelection().toString()) return;
+
+  if (!el || Date.now() - selectedAt < 300) {
+    return; // the mouseup below just turned a drag into a selection
+  }
+
+  anchor = e.shiftKey ? (anchor ?? idx) : null;
   idx = verses.indexOf(el.getAttribute('v'));
+  focusVerse();
+};
+
+// Shift-click extends the verse selection, not the browser's text selection.
+$('main').onmousedown = e => {
+  if (e.shiftKey) {
+    e.preventDefault();
+  }
+};
+
+// Dragging across text selects every verse it touches.
+$('main').onmouseup = () => {
+  const s = getSelection();
+
+  if (s.isCollapsed) {
+    return;
+  }
+
+  const hit = verses.flatMap((v, i) => [...spans(v)].some(e => s.containsNode(e, true)) ? [i] : []);
+
+  if (!hit.length) {
+    return;
+  }
+
+  anchor = hit[0];
+  idx = hit.at(-1);
+  selectedAt = Date.now();
+  s.removeAllRanges();
   focusVerse();
 };
 
