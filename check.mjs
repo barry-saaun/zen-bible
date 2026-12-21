@@ -121,6 +121,7 @@ const calls = run(`
   focusVerse = () => calls.push('select ' + verses[idx]);
   verses = ['1', '2', '3'];
   S.appKey = 'k';
+  globalThis.__picked = () => picked;
   return calls;`);
 
 for (const key of ['ArrowRight', 'l', 'ArrowLeft', 'h', 'ArrowDown', 'j', 'k', 'J', 'm', 'L']) {
@@ -154,5 +155,20 @@ wheel(2, 30);                            // vertical scrolling never turns a cha
 await pause(300);
 wheel(-90); wheel(-90);                  // a new gesture the other way
 assert.deepEqual(calls, ['chapter 1', 'chapter -1'], 'one chapter per trackpad gesture');
+
+// ── The selection pill ───────────────────────────────────────────────────────
+const onPill = { closest: sel => (sel.includes('#pill') ? {} : null) };
+
+calls.length = 0;
+on.click({ target: tapOn('1'), clientY: 100 });
+assert.equal(__picked(), true, 'tapping a verse shows the pill');
+on.click({ target: tapOn('1'), clientY: 100 });
+assert.equal(__picked(), false, 'tapping it again puts the pill away');
+on.click({ target: tapOn('3'), clientY: 100 });
+on.click({ target: onPill, clientY: 700 }); // a press on the pill is not a tap on empty space
+assert.deepEqual(calls, ['select 1', 'select 1', 'select 3']);
+assert.equal(__picked(), true);
+on.keydown({ key: 'Escape', preventDefault() {} });
+assert.equal(__picked(), false, 'esc puts the pill away');
 
 console.log('all checks passed');

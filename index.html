@@ -51,11 +51,15 @@
   #ref button { all: unset; pointer-events: auto; cursor: pointer; padding: 4px 10px; border-radius: 6px; }
   #ref button:hover { color: var(--ink); }
 
-  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2; display: flex; gap: 2px; padding: 4px;
-         border-radius: 999px; background: var(--panel); box-shadow: 0 4px 20px rgba(0,0,0,.12); opacity: 0; pointer-events: none; transition: opacity .4s; }
-  #bar.show { opacity: 1; pointer-events: auto; }
-  #bar button { all: unset; cursor: pointer; padding: 6px 13px; border-radius: 999px; font: 12px -apple-system, sans-serif; color: var(--dim); }
-  #bar button:hover { color: var(--ink); background: color-mix(in srgb, var(--dim) 18%, transparent); }
+  #bar, #pill { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2; display: flex; gap: 2px; padding: 4px;
+                border-radius: 999px; background: var(--panel); box-shadow: 0 4px 20px rgba(0,0,0,.12); opacity: 0; pointer-events: none; transition: opacity .4s; }
+  #bar.show, #pill.show { opacity: 1; pointer-events: auto; }
+  #bar.show ~ #pill { opacity: 0; pointer-events: none; } /* the bar has the same buttons */
+  #bar button, #pill button { all: unset; cursor: pointer; padding: 6px 13px; border-radius: 999px; font: 12px -apple-system, sans-serif; color: var(--dim); }
+  #bar button:hover, #pill button:hover { color: var(--ink); background: color-mix(in srgb, var(--dim) 18%, transparent); }
+  /* The pill shows while verses are picked; it sits below the text (the selection is kept mid-screen), with buttons big enough for a finger. */
+  #pill { transition-duration: .2s; }
+  #pill button { padding: 10px 16px; font-size: 14px; }
 
   #sheet .list { max-height: 46vh; overflow: auto; margin-top: 10px; }
   #sheet .books { display: grid; grid-template-columns: repeat(3, 1fr); }
@@ -94,7 +98,8 @@
 <div id="ref"><button title="Search (g)"></button></div>
 <main></main>
 <div id="sheet" hidden></div>
-<nav id="bar"><button data-a="prev" title="Previous chapter (← h)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" id="hlbtn" title="m">Highlight</button><button data-a="note" title="n">Note</button><button data-a="library" title="L">Library</button><button data-a="next" title="Next chapter (→ l)">›</button></nav>
+<nav id="bar"><button data-a="prev" title="Previous chapter (← h)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" class="hlbtn" title="m">Highlight</button><button data-a="note" title="n">Note</button><button data-a="library" title="L">Library</button><button data-a="next" title="Next chapter (→ l)">›</button></nav>
+<nav id="pill"><button data-a="hl" class="hlbtn">Highlight</button><button data-a="note">Note</button><button data-a="library">Library</button></nav>
 <section id="lib" hidden><div class="inner">
   <nav><span class="title">Your notes</span><button class="close">Close</button></nav>
   <div id="libList"></div>
@@ -193,6 +198,7 @@ async function load(b, c, want = 'first') {
   $('main').innerHTML = cache.get(key);
   verses = [...new Set([...document.querySelectorAll('main .yv-v[v]')].map(e => e.getAttribute('v')))];
   anchor = null;
+  picked = false;
   idx = want === 'last' ? verses.length - 1 : Math.max(0, verses.indexOf(want));
   scrollTo(0, 0);
   focusVerse(false);
@@ -207,7 +213,12 @@ function focusVerse(smooth = true) {
   pos.v = verses[idx];
   save();
   syncBar();
+  syncPill();
 }
+
+// The pill shows while verses were picked by tap, click or drag.
+let picked = false;
+const syncPill = () => $('#pill').classList.toggle('show', picked);
 
 // Selected verses: from the anchor (when extending) to the current verse, in reading order.
 function selection() {
@@ -227,7 +238,11 @@ const selectionLabel = () => `${book(pos.b)[1]} ${pos.c}:${selectionPid().split(
 const selectedSpans = () => selection().flatMap(v => [...spans(v)]);
 const allHighlighted = els => els.length > 0 && els.every(e => e.classList.contains('hl'));
 
-const syncBar = () => { $('#hlbtn').textContent = allHighlighted(selectedSpans()) ? 'Unhighlight' : 'Highlight'; };
+const syncBar = () => {
+  const label = allHighlighted(selectedSpans()) ? 'Unhighlight' : 'Highlight';
+
+  document.querySelectorAll('.hlbtn').forEach(b => { b.textContent = label; });
+};
 
 // Move one verse. With extend, grow the selection instead (within this chapter: passages can't span chapters).
 function step(d, extend = false) {
@@ -657,7 +672,8 @@ addEventListener('keydown', e => {
       return closeLibrary();
     }
 
-    anchor = null; // esc with no sheet open drops a multi-verse selection
+    anchor = null; // esc with no sheet open drops a multi-verse selection and puts the pill away
+    picked = false;
     return focusVerse();
   }
 
@@ -681,7 +697,7 @@ const reading = () => !sheetOpen && !libOpen() && !!S.appKey;
 
 // Tap a verse to select it; tap empty space to step to the next verse (lower half) or the previous one (upper half).
 addEventListener('click', e => {
-  if (e.target.closest('#sheet, #lib, #bar, #ref')) {
+  if (e.target.closest('#sheet, #lib, #bar, #pill, #ref')) {
     return;
   }
 
@@ -699,8 +715,11 @@ addEventListener('click', e => {
     return step(e.clientY > innerHeight / 2 ? 1 : -1);
   }
 
+  const v = el.getAttribute('v');
+
+  picked = !(picked && !e.shiftKey && anchor === null && verses[idx] === v); // tapping the picked verse again puts the pill away
   anchor = e.shiftKey ? (anchor ?? idx) : null;
-  idx = verses.indexOf(el.getAttribute('v'));
+  idx = verses.indexOf(v);
   focusVerse();
 });
 
@@ -773,14 +792,30 @@ $('main').onmouseup = () => {
   anchor = hit[0];
   idx = hit.at(-1);
   selectedAt = Date.now();
+  picked = true;
   s.removeAllRanges();
   focusVerse();
 };
 
 $('#ref').onclick = search;
-$('#bar').onclick = e => ({ prev: () => chapter(-1), next: () => chapter(1), search, hl: toggleHighlight, note: openNote, library: () => library() })[e.target.closest('button')?.dataset.a]?.();
+const actions = { prev: () => chapter(-1), next: () => chapter(1), search, hl: toggleHighlight, note: openNote, library: () => library() };
+
+$('#bar').onclick = e => actions[e.target.closest('button')?.dataset.a]?.();
+$('#pill').onclick = e => {
+  const a = e.target.closest('button')?.dataset.a;
+
+  if (!a) {
+    return;
+  }
+
+  if (a !== 'hl') {
+    picked = false; // a note or the library covers the page; highlighting keeps the pill to undo it
+    syncPill();
+  }
+  actions[a]();
+};
 // Clicking a control must not steal focus, or the next space/arrow key would hit the button instead of the reader.
-$('#bar').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
+$('#bar').onmousedown = $('#pill').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
 
 // ── Start ────────────────────────────────────────────────────────────────────
 if (window.webkit?.messageHandlers?.native) {
