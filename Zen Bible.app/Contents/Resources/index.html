@@ -58,10 +58,11 @@
   #sheet .list button { all: unset; cursor: pointer; padding: 5px 8px; border-radius: 6px; }
   #sheet .grid button { text-align: center; }
   #sheet .list button:hover { background: color-mix(in srgb, var(--dim) 22%, transparent); }
-  #sheet .list .hit { display: block; padding: 8px; }
+  #sheet .list .hit { display: block; width: 100%; box-sizing: border-box; padding: 8px; }
   #sheet .hit span { display: block; font: 16px/1.55 ui-serif, "New York", Georgia, serif; }
   #sheet h4 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
 
+  html.lib-open { overflow: hidden; } /* the reader behind the library must not scroll */
   #lib { position: fixed; inset: 0; z-index: 4; overflow: auto; background: var(--bg); }
   #lib[hidden] { display: none; }
   #lib .inner { max-width: 33em; margin: 0 auto; padding: 48px 32px 30vh; }
@@ -72,7 +73,7 @@
   #lib nav button:hover { color: var(--ink); background: color-mix(in srgb, var(--dim) 18%, transparent); }
   #lib nav .close { margin-left: auto; }
   #lib .dim { color: var(--dim); font: 14px -apple-system, sans-serif; padding: 16px 0; }
-  #lib .item { all: unset; display: block; cursor: pointer; padding: 18px 0; border-bottom: 1px solid color-mix(in srgb, var(--dim) 25%, transparent); }
+  #lib .item { all: unset; display: block; width: 100%; cursor: pointer; padding: 18px 0; border-bottom: 1px solid color-mix(in srgb, var(--dim) 25%, transparent); }
   #lib .item b { display: block; margin-bottom: 4px; font: 600 11px/1.4 -apple-system, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
   #lib .item:hover b { color: var(--ink); }
   #lib .item .verse { font: 17px/1.65 ui-serif, "New York", Georgia, serif; }
@@ -451,6 +452,7 @@ function library() {
   notesPage = '';
   notesLoading = false;
 
+  document.documentElement.classList.add('lib-open');
   $('#lib').hidden = false;
   $('#lib').scrollTop = 0;
   $('#libList').innerHTML = '';
@@ -458,6 +460,7 @@ function library() {
 }
 
 function closeLibrary() {
+  document.documentElement.classList.remove('lib-open');
   $('#lib').hidden = true;
 }
 
@@ -495,7 +498,9 @@ async function moreNotes() {
 
   notesLoading = false;
   const shown = $('#libList').children.length;
-  $('#libMore').textContent = shown || notesPage ? '' : 'No notes yet. Select a verse and press n.';
+  $('#libMore').textContent = notesPage ? ''
+    : shown ? `That’s all: ${shown} note${shown === 1 ? '' : 's'}.`
+    : 'No notes yet. Select a verse and press n.';
 
   if (nearBottom()) {
     void moreNotes();
