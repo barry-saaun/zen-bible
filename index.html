@@ -68,15 +68,14 @@
   #lib nav { position: sticky; top: 0; display: flex; gap: 4px; padding: 12px 0; background: var(--bg); }
   #lib nav button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 999px;
                     font: 600 11px/1 -apple-system, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
-  #lib nav button.active, #lib nav button:hover { color: var(--ink); background: color-mix(in srgb, var(--dim) 18%, transparent); }
+  #lib nav .title { padding: 6px 0; font: 600 11px/1 -apple-system, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--ink); }
+  #lib nav button:hover { color: var(--ink); background: color-mix(in srgb, var(--dim) 18%, transparent); }
   #lib nav .close { margin-left: auto; }
   #lib .dim { color: var(--dim); font: 14px -apple-system, sans-serif; padding: 16px 0; }
   #lib .item { all: unset; display: block; cursor: pointer; padding: 18px 0; border-bottom: 1px solid color-mix(in srgb, var(--dim) 25%, transparent); }
   #lib .item b { display: block; margin-bottom: 4px; font: 600 11px/1.4 -apple-system, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
   #lib .item:hover b { color: var(--ink); }
   #lib .item .verse { font: 17px/1.65 ui-serif, "New York", Georgia, serif; }
-  #lib .item .verse.hl { background: color-mix(in srgb, var(--c, var(--hl)) 38%, transparent);
-                         -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   #lib .item .note { margin-top: 8px; font: 15px/1.55 -apple-system, sans-serif; white-space: pre-wrap; }
   #lib .item .note:empty { display: none; }
 
@@ -91,8 +90,9 @@
 <div id="sheet" hidden></div>
 <nav id="bar"><button data-a="prev" title="Previous verse (←)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" id="hlbtn" title="h">Highlight</button><button data-a="note" title="n">Note</button><button data-a="library" title="l">Library</button><button data-a="next" title="Next verse (→)">›</button></nav>
 <section id="lib" hidden><div class="inner">
-  <nav><button data-tab="notes">Notes</button><button data-tab="highlights">Highlights</button><button class="close" data-close="1">Close</button></nav>
+  <nav><span class="title">Your notes</span><button class="close">Close</button></nav>
   <div id="libList"></div>
+  <div id="libMore" class="dim"></div>
 </div></section>
 <div id="msg"></div>
 <script src="bible-html.js"></script>
@@ -116,7 +116,7 @@ const spans = v => document.querySelectorAll(`main .yv-v[v="${CSS.escape(v)}"]`)
 let verses = [], idx = 0, seq = 0, sheetOpen = false, anchor = null, selectedAt = 0;
 const cache = new Map();
 const textCache = new Map();
-let libTab = 'notes', hlCache = null;
+let notesPage = null, notesLoading = false, libGen = 0; // notesPage: '' = first page, null = no more pages
 if (S.focus === false) document.body.classList.remove('focus');
 
 // ── API ──────────────────────────────────────────────────────────────────────
@@ -290,7 +290,6 @@ async function toggleHighlight() {
     }
 
     els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
-    hlCache = null;
     syncBar();
   } catch (e) {
     toast(e.message);
@@ -408,7 +407,7 @@ function setup() {
 
 function help() {
   const rows = [['→ j space', 'next verse'], ['← k', 'previous verse'], ['] ⇧→', 'next chapter'], ['[ ⇧←', 'previous chapter'],
-    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['l', 'library: all notes and highlights'], ['f', 'toggle focus dimming'],
+    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['l', 'library: all your notes'], ['f', 'toggle focus dimming'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
 }
@@ -421,27 +420,72 @@ function toast(m) {
   tt = setTimeout(() => $('#msg').classList.remove('show'), 5000);
 }
 
-// ── Library: all notes and highlights ────────────────────────────────────────
+// ── Library: all your notes, one page at a time ──────────────────────────────
 const libOpen = () => !$('#lib').hidden;
 
-function library(tab = libTab) {
-  libTab = tab;
+function library() {
+  libGen++; // makes any in-flight page from a previous open land nowhere
+  notesPage = '';
+  notesLoading = false;
+
   $('#lib').hidden = false;
   $('#lib').scrollTop = 0;
-  document.querySelectorAll('#lib [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  libStatus('Loading…');
-
-  void (tab === 'notes' ? showNotes() : showHighlights());
+  $('#libList').innerHTML = '';
+  void moreNotes();
 }
 
 function closeLibrary() {
   $('#lib').hidden = true;
 }
 
-function libStatus(text) {
-  $('#libList').innerHTML = '<div class="dim"></div>';
-  $('#libList .dim').textContent = text;
+// Loads the next page of notes, then keeps going while the list is too short to scroll.
+async function moreNotes() {
+  if (notesLoading || notesPage === null || !libOpen()) {
+    return;
+  }
+
+  const gen = libGen;
+  const query = `page_size=25${notesPage ? '&page_token=' + encodeURIComponent(notesPage) : ''}`;
+  notesLoading = true;
+  $('#libMore').textContent = 'Loading…';
+
+  try {
+    const r = await api('GET', `/v1/notes?${query}`, { auth: true });
+
+    if (gen !== libGen) {
+      return;
+    }
+
+    appendItems((r?.data || []).map(n => ({
+      pid: n.passage?.passage_id,
+      note: [n.title, n.content].filter(Boolean).join('\n'),
+      date: n.created_dt,
+    })));
+    notesPage = r?.next_page_token || null;
+  } catch (e) {
+    if (gen === libGen) {
+      $('#libMore').textContent = e.message; // notesPage is unchanged, so scrolling retries
+      notesLoading = false;
+    }
+    return;
+  }
+
+  notesLoading = false;
+  const shown = $('#libList').children.length;
+  $('#libMore').textContent = shown || notesPage ? '' : 'No notes yet. Select a verse and press n.';
+
+  if (nearBottom()) {
+    void moreNotes();
+  }
 }
+
+const nearBottom = () => $('#libMore').getBoundingClientRect().top < innerHeight + 600;
+
+$('#lib').onscroll = () => {
+  if (nearBottom()) {
+    void moreNotes();
+  }
+};
 
 // "JHN.3.16-18" -> "John 3:16–18"
 function refLabel(p) {
@@ -469,14 +513,9 @@ function passageText(p) {
   return textCache.get(p);
 }
 
-// items: [{ pid, note?, color?, date? }]
-function renderItems(items, empty) {
-  if (!items.length) {
-    return libStatus(empty);
-  }
-
-  const list = $('#libList');
-  list.innerHTML = '';
+// items: [{ pid, note, date }]
+function appendItems(items) {
+  const added = [];
 
   for (const it of items) {
     const el = document.createElement('button');
@@ -487,115 +526,16 @@ function renderItems(items, empty) {
     const when = it.date ? ' · ' + new Date(it.date).toLocaleDateString() : '';
     el.querySelector('b').textContent = (it.pid ? refLabel(it.pid) : 'No passage') + when;
     el.querySelector('.note').textContent = it.note ?? ''; // user text: never innerHTML
+    $('#libList').append(el);
 
-    if (it.color) {
-      el.querySelector('.verse').classList.add('hl');
-      el.querySelector('.verse').style.setProperty('--c', '#' + it.color);
+    if (it.pid) {
+      added.push(el);
     }
-    list.append(el);
   }
 
-  const withPassage = [...list.querySelectorAll('.item')].filter(el => el.dataset.p);
-  void pool(withPassage, 6, async el => {
+  void pool(added, 6, async el => {
     el.querySelector('.verse').textContent = await passageText(el.dataset.p);
   });
-}
-
-async function showNotes() {
-  const notes = [];
-  let page = '';
-
-  try {
-    do {
-      const r = await api('GET', `/v1/notes?page_size=99${page ? '&page_token=' + encodeURIComponent(page) : ''}`, { auth: true });
-      notes.push(...(r?.data || []));
-      page = r?.next_page_token;
-    } while (page);
-  } catch (e) {
-    return libStatus(e.message);
-  }
-
-  if (libTab !== 'notes' || !libOpen()) {
-    return;
-  }
-
-  notes.sort((a, b) => (b.created_dt || '').localeCompare(a.created_dt || ''));
-  renderItems(notes.map(n => ({
-    pid: n.passage?.passage_id,
-    note: [n.title, n.content].filter(Boolean).join('\n'),
-    date: n.created_dt,
-  })), 'No notes yet. Select a verse and press n.');
-}
-
-// The API only lists highlights for a given passage, so ask book by book.
-// If it won't take a whole book, fall back to every chapter (~1,200 requests).
-async function showHighlights() {
-  if (!hlCache) {
-    try {
-      await token(); // sign in once, before the parallel requests
-
-      const scan = async ids => {
-        const found = [];
-        let done = 0;
-
-        await pool(ids, 8, async id => {
-          const r = await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=${id}`, { auth: true });
-          found.push(...(r?.data || []));
-          done++;
-
-          if (libTab === 'highlights' && ids.length > 66) {
-            libStatus(`Looking through every chapter… ${done} / ${ids.length}`);
-          }
-        });
-        return found;
-      };
-
-      let bookLevel = true;
-      try {
-        await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=GEN`, { auth: true });
-      } catch (e) {
-        if (!/^4\d\d/.test(e.message) || e.message.startsWith('401')) {
-          throw e;
-        }
-        bookLevel = false;
-      }
-
-      const chapters = BOOKS.flatMap(b => Array.from({ length: b[3] }, (_, i) => `${b[0]}.${i + 1}`));
-      hlCache = groupHighlights(await scan(bookLevel ? BOOKS.map(b => b[0]) : chapters));
-    } catch (e) {
-      return libStatus(e.message);
-    }
-  }
-
-  if (libTab !== 'highlights' || !libOpen()) {
-    return;
-  }
-
-  renderItems(hlCache, 'No highlights yet. Select a verse and press h.');
-}
-
-// Per-verse highlights -> ranges of neighbouring verses with the same colour, in Bible order.
-function groupHighlights(list) {
-  const order = new Map(BOOKS.map((b, i) => [b[0], i]));
-  const rows = list
-    .map(h => {
-      const [b, c, v] = String(h.passage_id).split('.');
-      return { b, c: +c, v: parseInt(v, 10), color: h.color };
-    })
-    .filter(r => order.has(r.b) && r.v)
-    .sort((x, y) => order.get(x.b) - order.get(y.b) || x.c - y.c || x.v - y.v);
-  const groups = [];
-
-  for (const r of rows) {
-    const last = groups.at(-1);
-
-    if (last && last.b === r.b && last.c === r.c && last.color === r.color && r.v <= last.end + 1) {
-      last.end = Math.max(last.end, r.v);
-      continue;
-    }
-    groups.push({ ...r, end: r.v });
-  }
-  return groups.map(g => ({ pid: `${g.b}.${g.c}.${g.v}${g.end > g.v ? '-' + g.end : ''}`, color: g.color }));
 }
 
 // Open a passage from the library, selecting the whole range.
@@ -613,17 +553,7 @@ async function jumpTo(p) {
   }
 }
 
-$('#lib nav').onclick = e => {
-  const t = e.target.closest('button');
-
-  if (t?.dataset.close) {
-    return closeLibrary();
-  }
-
-  if (t?.dataset.tab) {
-    library(t.dataset.tab);
-  }
-};
+$('#lib nav .close').onclick = closeLibrary;
 
 $('#libList').onclick = e => {
   const it = e.target.closest('.item');
