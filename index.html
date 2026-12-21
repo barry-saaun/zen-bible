@@ -116,6 +116,7 @@ const spans = v => document.querySelectorAll(`main .yv-v[v="${CSS.escape(v)}"]`)
 let verses = [], idx = 0, seq = 0, sheetOpen = false, anchor = null, selectedAt = 0;
 const cache = new Map();
 const textCache = new Map();
+let hlQueue = Promise.resolve();
 let notesPage = null, notesLoading = false, libGen = 0; // notesPage: '' = first page, null = no more pages
 if (S.focus === false) document.body.classList.remove('focus');
 
@@ -273,7 +274,8 @@ async function loadHighlights() {
   } catch (e) { toast(e.message); }
 }
 
-async function toggleHighlight() {
+// Optimistic: the highlight changes at once; the request follows, and only an error puts it back.
+function toggleHighlight() {
   if (!verses.length) {
     return;
   }
@@ -281,19 +283,26 @@ async function toggleHighlight() {
   const passage = selectionPid();
   const els = selectedSpans();
   const on = allHighlighted(els);
+  const before = els.map(e => [e.classList.contains('hl'), e.style.getPropertyValue('--c')]);
 
-  try {
-    if (on) {
-      await api('DELETE', `/v1/highlights/${passage}?bible_id=${BIBLE}`, { auth: true });
-    } else {
-      await api('POST', '/v1/highlights', { auth: true, body: { request_id: uuid(), highlight: { bible_id: BIBLE, passage_id: passage, color: COLOR } } });
-    }
+  els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
+  syncBar();
 
-    els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
+  const send = () => on
+    ? api('DELETE', `/v1/highlights/${passage}?bible_id=${BIBLE}`, { auth: true })
+    : api('POST', '/v1/highlights', { auth: true, body: { request_id: uuid(), highlight: { bible_id: BIBLE, passage_id: passage, color: COLOR } } });
+
+  // ponytail: one request at a time, in order, so fast toggles reach YouVersion as pressed.
+  // A failed one restores its own "before"; a later toggle of the same verses can be overwritten by that rollback.
+  hlQueue = hlQueue.then(send).catch(e => {
+    els.forEach((el, k) => {
+      const [wasOn, color] = before[k];
+      el.classList.toggle('hl', wasOn);
+      el.style.setProperty('--c', color);
+    });
     syncBar();
-  } catch (e) {
-    toast(e.message);
-  }
+    toast(`Highlight not saved: ${e.message}`);
+  });
 }
 
 async function openNote() {
