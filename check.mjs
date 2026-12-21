@@ -102,13 +102,14 @@ for (const fail of [false, true]) {
 }
 
 // ── Keys ─────────────────────────────────────────────────────────────────────
-let onKey;
+const on = {};
 const bar = { classList: { on: false, toggle() { this.on = !this.on; return this.on; }, add() {}, remove() {} } };
 const realQS = document.querySelector;
 globalThis.addEventListener = (type, fn) => {
-  if (type === 'keydown') onKey = fn;
   if (type === 'mousemove') throw new Error('the control bar must not follow the mouse');
+  on[type] = fn;
 };
+globalThis.innerHeight = 800;
 document.querySelector = sel => (sel === '#bar' ? bar : { ...realQS(), hidden: true }); // sheets and library closed
 
 const calls = run(`
@@ -117,17 +118,41 @@ const calls = run(`
   step = (d, x) => calls.push('step ' + d + (x ? ' extend' : ''));
   toggleHighlight = () => calls.push('highlight');
   library = () => calls.push('library');
+  focusVerse = () => calls.push('select ' + verses[idx]);
+  verses = ['1', '2', '3'];
   S.appKey = 'k';
   return calls;`);
 
 for (const key of ['ArrowRight', 'l', 'ArrowLeft', 'h', 'ArrowDown', 'j', 'k', 'J', 'm', 'L']) {
-  onKey({ key, shiftKey: key === 'J' || key === 'L', preventDefault() {} });
+  on.keydown({ key, shiftKey: key === 'J' || key === 'L', preventDefault() {} });
 }
 assert.deepEqual(calls, ['chapter 1', 'chapter 1', 'chapter -1', 'chapter -1', 'step 1', 'step 1', 'step -1', 'step 1 extend', 'highlight', 'library']);
 
-onKey({ key: ';', preventDefault() {} });
+on.keydown({ key: ';', preventDefault() {} });
 assert.equal(bar.classList.on, true, '; shows the control bar');
-onKey({ key: ';', preventDefault() {} });
+on.keydown({ key: ';', preventDefault() {} });
 assert.equal(bar.classList.on, false, '; hides it again');
+
+// ── Taps and swipes ──────────────────────────────────────────────────────────
+const tapOn = verse => ({ closest: sel => (verse && sel === '.yv-v[v]' ? { getAttribute: () => verse } : null) });
+const touch = (type, x, y) => on[type]({ pointerType: 'touch', clientX: x, clientY: y });
+const wheel = (deltaX, deltaY = 0) => on.wheel({ deltaX, deltaY });
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+calls.length = 0;
+on.click({ target: tapOn('2'), clientY: 100 });  // a verse: select it
+on.click({ target: tapOn(null), clientY: 700 }); // empty space, lower half: next verse
+on.click({ target: tapOn(null), clientY: 100 }); // upper half: previous verse
+touch('pointerdown', 300, 400); touch('pointerup', 150, 420); // swipe left: next chapter
+touch('pointerdown', 150, 400); touch('pointerup', 300, 390); // swipe right: previous chapter
+touch('pointerdown', 300, 400); touch('pointerup', 250, 600); // mostly vertical: a scroll, not a swipe
+assert.deepEqual(calls, ['select 2', 'step 1', 'step -1', 'chapter 1', 'chapter -1']);
+
+calls.length = 0;
+for (let i = 0; i < 20; i++) wheel(40); // one long trackpad swipe with momentum
+wheel(2, 30);                            // vertical scrolling never turns a chapter
+await pause(300);
+wheel(-90); wheel(-90);                  // a new gesture the other way
+assert.deepEqual(calls, ['chapter 1', 'chapter -1'], 'one chapter per trackpad gesture');
 
 console.log('all checks passed');

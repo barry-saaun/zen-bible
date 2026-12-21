@@ -9,6 +9,7 @@
     :root { --bg: #151413; --ink: #ddd7cd; --dim: #57534d; --panel: #1f1e1c; --hl: #c9a93a; --hl-mix: 24%; }
   }
   * { box-sizing: border-box; }
+  html { touch-action: pan-y pinch-zoom; } /* horizontal swipes turn chapters; no double-tap zoom delaying taps */
   * { scrollbar-width: none; }      /* no scrollbars anywhere; wheel, trackpad and keys still scroll */
   ::-webkit-scrollbar { display: none; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); }
@@ -484,6 +485,7 @@ function setup(reason = 'From the YouVersion Platform portal. Stored on this Mac
 function help() {
   const rows = [['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
     ['↓ j space', 'next verse'], ['↑ k', 'previous verse'],
+    ['swipe', 'left / right: next / previous chapter'], ['tap', 'a verse selects it; empty space below / above: next / previous verse'],
     ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['L', 'library: all your notes'], ['f', 'toggle focus dimming'], [';', 'show / hide the control bar'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
@@ -674,21 +676,78 @@ addEventListener('keydown', e => {
   act();
 });
 
-$('main').onclick = e => {
+// The reader takes gestures only when nothing is open over it.
+const reading = () => !sheetOpen && !libOpen() && !!S.appKey;
+
+// Tap a verse to select it; tap empty space to step to the next verse (lower half) or the previous one (upper half).
+addEventListener('click', e => {
+  if (e.target.closest('#sheet, #lib, #bar, #ref')) {
+    return;
+  }
+
   if (sheetOpen) {
     return closeSheet();
   }
 
+  if (!reading() || Date.now() - selectedAt < 300) {
+    return; // the mouseup below just turned a drag into a selection
+  }
+
   const el = e.target.closest('.yv-v[v]');
 
-  if (!el || Date.now() - selectedAt < 300) {
-    return; // the mouseup below just turned a drag into a selection
+  if (!el) {
+    return step(e.clientY > innerHeight / 2 ? 1 : -1);
   }
 
   anchor = e.shiftKey ? (anchor ?? idx) : null;
   idx = verses.indexOf(el.getAttribute('v'));
   focusVerse();
-};
+});
+
+// Swipe left for the next chapter, right for the previous one. Vertical drags stay with the browser's scrolling.
+let swipeFrom = null;
+
+addEventListener('pointerdown', e => {
+  swipeFrom = e.pointerType === 'mouse' ? null : [e.clientX, e.clientY];
+});
+addEventListener('pointerup', e => {
+  if (!swipeFrom || !reading()) {
+    return;
+  }
+
+  const dx = e.clientX - swipeFrom[0];
+  const dy = e.clientY - swipeFrom[1];
+
+  swipeFrom = null;
+
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) {
+    chapter(dx < 0 ? 1 : -1);
+  }
+});
+addEventListener('pointercancel', () => { swipeFrom = null; });
+
+// Two-finger swipe on a trackpad: one chapter per gesture, however long its momentum runs.
+let wheelX = 0, wheelEnd = 0;
+
+addEventListener('wheel', e => {
+  if (!reading() || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) {
+    return;
+  }
+
+  clearTimeout(wheelEnd);
+  wheelEnd = setTimeout(() => { wheelX = 0; }, 250); // quiet for 250ms: the gesture is over
+
+  if (wheelX === null) {
+    return; // this gesture already turned the chapter
+  }
+
+  wheelX += e.deltaX;
+
+  if (Math.abs(wheelX) > 150) {
+    chapter(Math.sign(wheelX));
+    wheelX = null;
+  }
+}, { passive: true });
 
 // Shift-click extends the verse selection, not the browser's text selection.
 $('main').onmousedown = e => {
