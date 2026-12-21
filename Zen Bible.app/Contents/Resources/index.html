@@ -9,6 +9,8 @@
     :root { --bg: #151413; --ink: #ddd7cd; --dim: #57534d; --panel: #1f1e1c; --hl: #c9a93a; }
   }
   * { box-sizing: border-box; }
+  * { scrollbar-width: none; }      /* no scrollbars anywhere; wheel, trackpad and keys still scroll */
+  ::-webkit-scrollbar { display: none; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); }
   body { font: 21px/1.8 ui-serif, "New York", Georgia, serif; -webkit-font-smoothing: antialiased; }
   .sans { font-family: -apple-system, system-ui, sans-serif; }
