@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
-const js = html.split('<script>')[1].split('</script>')[0];
+const js = html.split('<script>')[1].split('</script>')[0].split('// ── Start')[0]; // everything but start-up
 
 const el = () => ({ classList: { remove() {}, add() {}, toggle() {} } });
 Object.assign(globalThis, {
@@ -12,6 +12,7 @@ Object.assign(globalThis, {
   localStorage: {},
   addEventListener() {},
   window: {},
+  location: { origin: 'https://example.test', pathname: '/zen-bible/index.html', search: '' },
 });
 
 // Evaluates the page script, then `tail` inside the same scope; returns what tail returns.
@@ -210,5 +211,54 @@ on.touchstart(touchEv(finger(50, 50), finger(150, 60)));
 on.touchmove(touchEv(finger(20, 20), finger(180, 90)));
 on.touchend({ touches: [] });
 assert.deepEqual(calls, ['search'], 'a two-finger tap opens search, a pinch does not');
+
+// ── Browser sign-in ──────────────────────────────────────────────────────────
+const { createHash } = await import('node:crypto');
+const b64 = buf => Buffer.from(buf).toString('base64url');
+const loc = globalThis.location;
+let sent;
+
+loc.assign = loc.replace = url => { loc.went = url; };
+globalThis.history = { replaceState: (_s, _t, url) => { loc.cleaned = url; } };
+globalThis.fetch = async (url, opts) => {
+  sent = { url, ...opts };
+  return { status: 200, text: async () => JSON.stringify({ access_token: 'a', refresh_token: 'r', expires_in: 3600 }) };
+};
+
+const web = run(`S.appKey = 'k'; delete S.tok; toast = () => {}; return { webLogin, finishWebLogin, S, REDIRECT };`);
+assert.equal(web.REDIRECT, 'https://example.test/zen-bible/', 'sign-in returns to the page, with or without index.html');
+
+void web.webLogin();
+await pause(20);
+const authorize = new URL(loc.went);
+const { verifier, state } = web.S.auth;
+assert.equal(authorize.origin + authorize.pathname, 'https://api.youversion.com/auth/authorize');
+assert.equal(authorize.searchParams.get('client_id'), 'k');
+assert.equal(authorize.searchParams.get('redirect_uri'), web.REDIRECT);
+assert.equal(authorize.searchParams.get('state'), state);
+assert.equal(authorize.searchParams.get('requested_permissions[]'), 'highlights');
+assert.equal(authorize.searchParams.get('code_challenge'), b64(createHash('sha256').update(verifier).digest()), 'PKCE challenge is SHA-256 of the verifier');
+
+loc.search = '?state=' + state;
+assert.equal(await web.finishWebLogin(), true, 'the first redirect hops through YouVersion for the code');
+assert.equal(loc.went, 'https://api.youversion.com/auth/callback?state=' + state);
+
+loc.search = '?state=forged&code=c';
+await assert.rejects(web.finishWebLogin(), /stale/, 'a mismatched state is refused');
+assert.equal(sent, undefined, 'and no code is exchanged');
+
+loc.search = `?state=${state}&code=c`;
+assert.equal(await web.finishWebLogin(), false);
+const form = new URLSearchParams(sent.body);
+assert.equal(sent.url, 'https://api.youversion.com/auth/token');
+assert.equal(form.get('grant_type'), 'authorization_code');
+assert.equal(form.get('code_verifier'), verifier);
+assert.equal(form.get('redirect_uri'), web.REDIRECT);
+assert.equal(web.S.tok.access, 'a');
+assert.equal(web.S.auth, undefined, 'the one-time verifier is dropped');
+assert.equal(loc.cleaned, web.REDIRECT, 'the code is wiped from the address bar');
+
+loc.search = '';
+assert.equal(await web.finishWebLogin(), false, 'an ordinary visit is not a sign-in');
 
 console.log('all checks passed');

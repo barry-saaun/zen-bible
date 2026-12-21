@@ -3,6 +3,16 @@
 <head>
 <meta charset="utf-8">
 <title>Zen Bible</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Added to a Home Screen, the page opens full screen like an app. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zen Bible">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151413" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
 <style>
   :root { --bg: #f6f3ec; --ink: #2a2825; --dim: #b3ada2; --panel: #fffdf8; --hl: #f5d76e; --hl-mix: 45%; color-scheme: light dark; }
   @media (prefers-color-scheme: dark) {
@@ -17,7 +27,7 @@
   body { font: 21px/1.8 Avenir, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
   .sans { font-family: -apple-system, system-ui, sans-serif; }
 
-  #ref { position: fixed; inset: 0 0 auto; padding: 10px 0 28px; text-align: center; z-index: 2;
+  #ref { position: fixed; inset: 0 0 auto; padding: calc(10px + env(safe-area-inset-top)) 0 28px; text-align: center; z-index: 2;
          font: 11px/1 ui-serif, "New York", Georgia, serif; letter-spacing: .14em; text-transform: uppercase;
          color: var(--dim); background: linear-gradient(var(--bg) 55%, transparent); pointer-events: none; }
 
@@ -52,7 +62,7 @@
   #ref button { all: unset; pointer-events: auto; cursor: pointer; padding: 4px 10px; border-radius: 6px; }
   #ref button:hover { color: var(--ink); }
 
-  #bar, #pill { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2; display: flex; gap: 2px; padding: 4px;
+  #bar, #pill { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; display: flex; gap: 2px; padding: 4px;
                 border-radius: 999px; background: var(--panel); box-shadow: 0 4px 20px rgba(0,0,0,.12); opacity: 0; pointer-events: none; transition: opacity .4s; }
   #bar.show, #pill.show { opacity: 1; pointer-events: auto; }
   #bar.show ~ #pill { opacity: 0; pointer-events: none; } /* the bar has the same buttons */
@@ -119,6 +129,9 @@ const S = JSON.parse(localStorage.zen || '{}');
 const save = () => { localStorage.zen = JSON.stringify(S); };
 const pos = S.pos ||= { b: 'JHN', c: 1, v: '1' };
 const native = m => window.webkit.messageHandlers.native.postMessage(m);
+const inApp = () => !!window.webkit?.messageHandlers?.native; // the Mac app; otherwise a browser or Home Screen web app
+const API = 'https://api.youversion.com';
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, ''); // browser sign-in returns to this page
 const uuid = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 const book = b => BOOKS.find(x => x[0] === b);
 const pid = v => `${pos.b}.${pos.c}.${v}`;
@@ -138,8 +151,8 @@ async function api(method, path, { body, form, auth } = {}) {
   if (auth) headers.Authorization = 'Bearer ' + await token();
   if (body) headers['Content-Type'] = 'application/json';
   if (form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
-  const r = await native({ op: 'fetch', method, url: 'https://api.youversion.com' + path, headers,
-                           body: form ? new URLSearchParams(form).toString() : body ? JSON.stringify(body) : null });
+  const r = await send({ method, url: API + path, headers,
+                         body: form ? new URLSearchParams(form).toString() : body ? JSON.stringify(body) : null });
   if (r.status === 401 && auth) { delete S.tok; save(); }
 
   // A rate-limited or rejected app key can't be fixed by retrying: ask for another one.
@@ -151,6 +164,17 @@ async function api(method, path, { body, form, auth } = {}) {
 
   if (r.status >= 400) throw new Error(`${r.status} ${r.body.slice(0, 160)}`);
   return r.status === 204 || !r.body ? null : JSON.parse(r.body);
+}
+
+// The Mac app sends requests through Swift; a browser calls the API directly (YouVersion allows cross-origin calls).
+async function send(req) {
+  if (inApp()) {
+    return native({ op: 'fetch', ...req });
+  }
+
+  const r = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body });
+
+  return { status: r.status, body: await r.text() };
 }
 
 function setTok(j) {
@@ -172,6 +196,10 @@ async function token() {
       delete S.tok;
       save();
     }
+  }
+
+  if (!inApp()) {
+    return webLogin();
   }
 
   // Sign-in runs in the default browser; asking again replaces an abandoned attempt.
@@ -483,7 +511,61 @@ $('#sheet').onclick = e => {
   }
 };
 
-function setup(reason = 'From the YouVersion Platform portal. Stored on this Mac only.') {
+// Browser sign-in (PKCE): leave for YouVersion, which sends the browser back to this page; finishWebLogin takes it from there.
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const randomString = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+
+async function webLogin() {
+  const verifier = randomString(32);
+  const state = randomString(16);
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+
+  S.auth = { verifier, state };
+  save();
+  toast('Signing in to YouVersion…');
+  location.assign(`${API}/auth/authorize?` + new URLSearchParams([
+    ['response_type', 'code'], ['client_id', S.appKey], ['redirect_uri', REDIRECT],
+    ['scope', 'openid read_notes write_notes'], ['requested_permissions[]', 'highlights'],
+    ['nonce', randomString(16)], ['state', state], ['code_challenge', challenge], ['code_challenge_method', 'S256'],
+  ]));
+  return new Promise(() => {}); // the page is leaving; whatever asked for the token never gets one
+}
+
+// Back from YouVersion: returns true when the page is leaving again (the hop below), so start-up waits.
+async function finishWebLogin() {
+  const q = new URLSearchParams(location.search);
+  const auth = S.auth;
+
+  if (!q.has('state') && !q.has('error')) {
+    return false;
+  }
+
+  if (q.get('state') !== auth?.state) {
+    history.replaceState(null, '', REDIRECT);
+    throw new Error('this sign-in link is stale. Try again.');
+  }
+
+  if (!q.has('code') && !q.has('error')) {
+    location.replace(`${API}/auth/callback${location.search}`); // the first redirect carries only state; YouVersion's callback adds the code
+    return true;
+  }
+
+  delete S.auth;
+  save();
+  history.replaceState(null, '', REDIRECT);
+
+  if (q.has('error')) {
+    throw new Error(q.get('error_description') || q.get('error'));
+  }
+
+  setTok(await api('POST', '/auth/token', { form: {
+    grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, client_id: S.appKey, code_verifier: auth.verifier,
+  } }));
+  toast('Signed in');
+  return false;
+}
+
+function setup(reason = 'From the YouVersion Platform portal. Stored on this device only.') {
   if (sheetOpen && $('#key')) {
     return; // already asking
   }
@@ -895,9 +977,22 @@ $('#pill').onclick = e => {
 $('#bar').onmousedown = $('#pill').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
 
 // ── Start ────────────────────────────────────────────────────────────────────
-if (window.webkit?.messageHandlers?.native) {
-  if (S.appKey) { load(pos.b, pos.c, pos.v); toast('? for keys'); }
-  else setup();
+function start() {
+  if (!S.appKey) {
+    return setup();
+  }
+
+  load(pos.b, pos.c, pos.v);
+  toast(matchMedia('(pointer: coarse)').matches ? 'Tap a verse · swipe for chapters' : '? for keys');
+}
+
+if (inApp()) {
+  start();
+} else {
+  finishWebLogin().then(leaving => leaving || start(), e => {
+    start();
+    toast('Sign-in failed: ' + e.message);
+  });
 }
 </script>
 </body>

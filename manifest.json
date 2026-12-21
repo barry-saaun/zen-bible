@@ -1,0 +1,9 @@
+{
+  "name": "Zen Bible",
+  "short_name": "Zen Bible",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#f6f3ec",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}
