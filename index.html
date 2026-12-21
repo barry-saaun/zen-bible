@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <title>Zen Bible</title>
 <style>
-  :root { --bg: #f6f3ec; --ink: #2a2825; --dim: #b3ada2; --panel: #fffdf8; --hl: #f5d76e; color-scheme: light dark; }
+  :root { --bg: #f6f3ec; --ink: #2a2825; --dim: #b3ada2; --panel: #fffdf8; --hl: #f5d76e; --hl-mix: 45%; color-scheme: light dark; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #151413; --ink: #ddd7cd; --dim: #57534d; --panel: #1f1e1c; --hl: #c9a93a; }
+    :root { --bg: #151413; --ink: #ddd7cd; --dim: #57534d; --panel: #1f1e1c; --hl: #c9a93a; --hl-mix: 24%; }
   }
   * { box-sizing: border-box; }
   * { scrollbar-width: none; }      /* no scrollbars anywhere; wheel, trackpad and keys still scroll */
@@ -20,11 +20,13 @@
          color: var(--dim); background: linear-gradient(var(--bg) 55%, transparent); pointer-events: none; }
 
   main { max-width: 33em; margin: 0 auto; padding: 22vh 32px 50vh; }
-  main .yv-v { border-radius: 3px; transition: color .3s, background-color .3s; cursor: default;
+  main .yv-v { transition: color .3s, background-color .3s; cursor: default;
                -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   body.focus main { color: var(--dim); }
   body.focus main .yv-v.on { color: var(--ink); }
-  main .yv-v.hl { background: color-mix(in srgb, var(--c, var(--hl)) 38%, transparent); }
+  /* Highlights: a lighter wash in dark mode, and dimmed-but-readable text when the verse isn't focused. */
+  main .yv-v.hl { background: color-mix(in srgb, var(--c, var(--hl)) var(--hl-mix), transparent); }
+  body.focus main .yv-v.hl:not(.on) { color: color-mix(in srgb, var(--ink) 62%, var(--bg)); }
   main .yv-vlbl { font: 600 .5em/1 -apple-system, sans-serif; vertical-align: .9em; color: var(--dim); }
   main .p, main .m, main .pi, main p { margin: 0 0 1em; }
   main .q, main .q1 { margin: 0; padding-left: 1.2em; }
