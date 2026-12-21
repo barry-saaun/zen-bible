@@ -31,19 +31,23 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+
         window.backgroundColor = NSColor(name: nil) { a in // matches --bg in index.html
             a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
                 ? NSColor(srgbRed: 0.082, green: 0.078, blue: 0.075, alpha: 1)
                 : NSColor(srgbRed: 0.965, green: 0.953, blue: 0.925, alpha: 1)
         }
+
         window.contentView = web
         window.center()
         window.setFrameAutosaveName("main")
 
         let dir = Bundle.main.resourceURL!
         web.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
+
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -63,6 +67,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         appItem.submenu!.addItem(withTitle: "Quit Zen Bible", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let edit = NSMenu(title: "Edit")
+
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
         edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
@@ -104,6 +109,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 if let err {
                     return reply(nil, err.localizedDescription)
                 }
+
                 reply(["status": (res as? HTTPURLResponse)?.statusCode ?? 0,
                        "body": String(decoding: data ?? Data(), as: UTF8.self)], nil)
             }
@@ -121,10 +127,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         let verifier = randomString(32)
         let state = randomString(16)
         let params = NWParameters.tcp
+
         params.requiredInterfaceType = .loopback // never reachable from the network
         params.allowLocalEndpointReuse = true
 
         let listener: NWListener
+
         do {
             listener = try NWListener(using: params, on: callbackPort)
         } catch {
@@ -137,6 +145,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 self?.finish(nil, "can't listen on localhost:\(callbackPort): \(e)")
             }
         }
+
         listener.start(queue: .main)
         auth = (listener, state, verifier, appKey, reply)
 
@@ -152,12 +161,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             .init(name: "code_challenge", value: base64url(Data(SHA256.hash(data: Data(verifier.utf8))))),
             .init(name: "code_challenge_method", value: "S256"),
         ]
+
         NSWorkspace.shared.open(c.url!)
     }
 
     // Handles one browser request to localhost:8001.
     func serve(_ conn: NWConnection) {
         conn.start(queue: .main)
+
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
             // Request line: "GET /callback?state=…&code=… HTTP/1.1"
             let request = String(decoding: data ?? Data(), as: UTF8.self)
@@ -251,11 +262,13 @@ func randomString(_ bytes: Int) -> String {
 
     let status = SecRandomCopyBytes(kSecRandomDefault, bytes, &b)
     precondition(status == errSecSuccess, "SecRandomCopyBytes failed: \(status)")
+
     return base64url(Data(b))
 }
 
 let app = NSApplication.shared
 let delegate = App()
+
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 app.run()

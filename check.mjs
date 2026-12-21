@@ -7,6 +7,7 @@ const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const js = html.split('<script>')[1].split('</script>')[0].split('// ── Start')[0]; // everything but start-up
 
 const el = () => ({ classList: { remove() {}, add() {}, toggle() {} } });
+
 Object.assign(globalThis, {
   document: { body: el(), documentElement: el(), querySelector: el, querySelectorAll: () => [] },
   localStorage: {},
@@ -20,6 +21,7 @@ const run = (tail, script = js) => new Function(script + ';' + tail)();
 
 // ── References and chapter moves ─────────────────────────────────────────────
 const { parseRef, moveChapter } = run('return { parseRef, moveChapter };');
+
 assert.deepEqual(parseRef('John 3:16'), ['JHN', 3, '16']);
 assert.deepEqual(parseRef('ps 23'), ['PSA', 23, 'first']);
 assert.deepEqual(parseRef('1 cor 13.4'), ['1CO', 13, '4']);
@@ -28,6 +30,7 @@ assert.deepEqual(parseRef('phil 4'), ['PHP', 4, 'first']);
 assert.deepEqual(parseRef('1john 1:9'), ['1JN', 1, '9']);
 assert.deepEqual(parseRef('jude 99'), ['JUD', 1, 'first']);
 assert.equal(parseRef('nope 3'), null);
+
 assert.deepEqual(moveChapter('JHN', 21, 1), ['ACT', 1]);
 assert.deepEqual(moveChapter('ACT', 1, -1), ['JHN', 21]);
 assert.deepEqual(moveChapter('GEN', 1, -1), ['REV', 22]);
@@ -35,16 +38,19 @@ assert.deepEqual(moveChapter('REV', 22, 1), ['GEN', 1]);
 
 // ── Book search and autocomplete ─────────────────────────────────────────────
 const { matchBooks, splitQuery, typedBook } = run('return { matchBooks, splitQuery, typedBook };');
+
 assert.deepEqual(matchBooks('john').map(b => b[0]), ['JHN']);
 assert.deepEqual(matchBooks('1 john').map(b => b[0]), ['1JN']);
 assert.equal(matchBooks('jo').length, 5);
 assert.equal(matchBooks('love').length, 0);
+
 assert.deepEqual(splitQuery('John 3:16'), ['John', 3]);
 assert.deepEqual(splitQuery('1 john 2'), ['1 john', 2]);
 assert.deepEqual(splitQuery('love one another'), ['love one another', 0]);
 assert.deepEqual(splitQuery(''), ['', 0]);
 
 const tb = q => typedBook(splitQuery(q)[0])?.[0] ?? null;
+
 assert.equal(tb('john'), 'JHN');
 assert.equal(tb('John 3'), 'JHN');
 assert.equal(tb('1 john'), '1JN');
@@ -66,6 +72,7 @@ assert.deepEqual(run(`
 
 // ── Library labels ───────────────────────────────────────────────────────────
 const { refLabel } = run('return { refLabel };');
+
 assert.equal(refLabel('JHN.3.16-18'), 'John 3:16–18');
 assert.equal(refLabel('PSA.23'), 'Psalms 23');
 
@@ -75,10 +82,16 @@ const fakeSpan = () => {
   const css = {};
 
   return {
-    classList: { contains: c => cls.has(c), toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), add: c => cls.add(c), remove: c => cls.delete(c) },
+    classList: {
+      contains: c => cls.has(c),
+      toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)),
+      add: c => cls.add(c),
+      remove: c => cls.delete(c),
+    },
     style: { getPropertyValue: k => css[k] ?? '', setProperty: (k, v) => { css[k] = v; } },
   };
 };
+
 const stubbable = js.replace('const spans =', 'let spans =').replace('const syncBar =', 'let syncBar =');
 
 for (const fail of [false, true]) {
@@ -98,6 +111,7 @@ for (const fail of [false, true]) {
     return hlQueue.then(() => [now, globalThis.__span.classList.contains('hl')]);`, stubbable);
 
   delete globalThis.window.webkit;
+
   assert.equal(instant, true, 'highlight shows before the request finishes');
   assert.equal(after, !fail, fail ? 'rolled back after an error' : 'kept after success');
 }
@@ -106,8 +120,12 @@ for (const fail of [false, true]) {
 const on = {};
 const bar = { classList: { on: false, toggle() { this.on = !this.on; return this.on; }, add() {}, remove() {} } };
 const realQS = document.querySelector;
+
 globalThis.addEventListener = (type, fn) => {
-  if (type === 'mousemove') throw new Error('the control bar must not follow the mouse');
+  if (type === 'mousemove') {
+    throw new Error('the control bar must not follow the mouse');
+  }
+
   on[type] = fn;
 };
 globalThis.innerHeight = 800;
@@ -130,10 +148,12 @@ const calls = run(`
 for (const key of ['ArrowRight', 'l', 'ArrowLeft', 'h', 'ArrowDown', 'j', 'k', 'J', 'm', 'L']) {
   on.keydown({ key, shiftKey: key === 'J' || key === 'L', preventDefault() {} });
 }
+
 assert.deepEqual(calls, ['chapter 1', 'chapter 1', 'chapter -1', 'chapter -1', 'step 1', 'step 1', 'step -1', 'step 1 extend', 'highlight', 'library']);
 
 on.keydown({ key: ';', preventDefault() {} });
 assert.equal(bar.classList.on, true, '; shows the control bar');
+
 on.keydown({ key: ';', preventDefault() {} });
 assert.equal(bar.classList.on, false, '; hides it again');
 
@@ -147,16 +167,28 @@ calls.length = 0;
 on.click({ target: tapOn('2'), clientY: 100 });  // a verse: select it
 on.click({ target: tapOn(null), clientY: 700 }); // empty space, lower half: next verse
 on.click({ target: tapOn(null), clientY: 100 }); // upper half: previous verse
-touch('pointerdown', 300, 400); touch('pointerup', 150, 420); // swipe left: next chapter
-touch('pointerdown', 150, 400); touch('pointerup', 300, 390); // swipe right: previous chapter
-touch('pointerdown', 300, 400); touch('pointerup', 250, 600); // mostly vertical: a scroll, not a swipe
+
+touch('pointerdown', 300, 400); // swipe left: next chapter
+touch('pointerup', 150, 420);
+
+touch('pointerdown', 150, 400); // swipe right: previous chapter
+touch('pointerup', 300, 390);
+
+touch('pointerdown', 300, 400); // mostly vertical: a scroll, not a swipe
+touch('pointerup', 250, 600);
 assert.deepEqual(calls, ['select 2', 'step 1', 'step -1', 'chapter 1', 'chapter -1']);
 
 calls.length = 0;
-for (let i = 0; i < 20; i++) wheel(40); // one long trackpad swipe with momentum
-wheel(2, 30);                            // vertical scrolling never turns a chapter
+
+for (let i = 0; i < 20; i++) {
+  wheel(40); // one long trackpad swipe with momentum
+}
+
+wheel(2, 30); // vertical scrolling never turns a chapter
 await pause(300);
-wheel(-90); wheel(-90);                  // a new gesture the other way
+
+wheel(-90); // a new gesture the other way
+wheel(-90);
 assert.deepEqual(calls, ['chapter 1', 'chapter -1'], 'one chapter per trackpad gesture');
 
 // ── The selection pill ───────────────────────────────────────────────────────
@@ -165,51 +197,66 @@ const onPill = { closest: sel => (sel.includes('#pill') ? {} : null) };
 calls.length = 0;
 on.click({ target: tapOn('1'), clientY: 100 });
 assert.equal(__picked(), true, 'tapping a verse shows the pill');
+
 on.click({ target: tapOn('1'), clientY: 100 });
 assert.equal(__picked(), false, 'tapping it again puts the pill away');
+
 on.click({ target: tapOn('3'), clientY: 100 });
 on.click({ target: onPill, clientY: 700 }); // a press on the pill is not a tap on empty space
 assert.deepEqual(calls, ['select 1', 'select 1', 'select 3']);
 assert.equal(__picked(), true);
+
 on.keydown({ key: 'Escape', preventDefault() {} });
 assert.equal(__picked(), false, 'esc puts the pill away');
 
 // ── Touch: hold and drag to select, two-finger tap to search ─────────────────
 const verseAt = y => (y < 100 ? '1' : y < 200 ? '2' : '3');
 const finger = (x, y) => ({ clientX: x, clientY: y });
-const touchEv = (...touches) => ({ touches, target: tapOn(verseAt(touches[0].clientY)), preventDefault() { this.prevented = true; } });
+const touchEv = (...touches) => ({
+  touches,
+  target: tapOn(verseAt(touches[0].clientY)),
+  preventDefault() { this.prevented = true; },
+});
 
 document.elementFromPoint = (x, y) => tapOn(verseAt(y));
 
 on.touchstart(touchEv(finger(50, 50)));
-await pause(400);                        // held on verse 1
-const drag = touchEv(finger(50, 250));   // ...then dragged to verse 3
+await pause(400); // held on verse 1
+
+const drag = touchEv(finger(50, 250)); // ...then dragged to verse 3
 on.touchmove(drag);
 on.touchend({ touches: [] });
+
 assert.equal(drag.prevented, true, 'the page holds still while selecting');
 assert.equal(__sel(), '1,2,3');
 assert.equal(__picked(), true, 'a held selection shows the pill');
+
 on.click({ target: tapOn('3'), clientY: 250 });
 assert.equal(__sel(), '1,2,3', 'the lifted finger does not undo it');
 
 on.keydown({ key: 'Escape', preventDefault() {} });
 on.touchstart(touchEv(finger(50, 50)));
+
 const scroll = touchEv(finger(50, 250)); // moving straight away is a scroll
 on.touchmove(scroll);
 await pause(400);
 on.touchend({ touches: [] });
+
 assert.equal(scroll.prevented, undefined, 'a quick drag still scrolls');
 assert.equal(__picked(), false);
 
 calls.length = 0;
+
 on.touchstart(touchEv(finger(50, 50)));
 on.touchstart(touchEv(finger(50, 50), finger(150, 60)));
 on.touchend({ touches: [finger(150, 60)] });
 on.touchend({ touches: [] });
-on.touchstart(touchEv(finger(50, 50)));  // a pinch is not a tap
+
+on.touchstart(touchEv(finger(50, 50))); // a pinch is not a tap
 on.touchstart(touchEv(finger(50, 50), finger(150, 60)));
 on.touchmove(touchEv(finger(20, 20), finger(180, 90)));
 on.touchend({ touches: [] });
+
 assert.deepEqual(calls, ['search'], 'a two-finger tap opens search, a pinch does not');
 
 // ── Browser sign-in ──────────────────────────────────────────────────────────
@@ -228,10 +275,12 @@ globalThis.fetch = async (url, opts) => {
 const web = run(`S.appKey = 'k'; delete S.tok; toast = () => {}; return { webLogin, finishWebLogin, S, REDIRECT };`);
 assert.equal(web.REDIRECT, 'https://example.test/zen-bible/', 'sign-in returns to the page, with or without index.html');
 
-void web.webLogin();
+void web.webLogin(); // never settles: the page is leaving
 await pause(20);
+
 const authorize = new URL(loc.went);
 const { verifier, state } = web.S.auth;
+
 assert.equal(authorize.origin + authorize.pathname, 'https://api.youversion.com/auth/authorize');
 assert.equal(authorize.searchParams.get('client_id'), 'k');
 assert.equal(authorize.searchParams.get('redirect_uri'), web.REDIRECT);
@@ -249,11 +298,14 @@ assert.equal(sent, undefined, 'and no code is exchanged');
 
 loc.search = `?state=${state}&code=c`;
 assert.equal(await web.finishWebLogin(), false);
+
 const form = new URLSearchParams(sent.body);
+
 assert.equal(sent.url, 'https://api.youversion.com/auth/token');
 assert.equal(form.get('grant_type'), 'authorization_code');
 assert.equal(form.get('code_verifier'), verifier);
 assert.equal(form.get('redirect_uri'), web.REDIRECT);
+
 assert.equal(web.S.tok.access, 'a');
 assert.equal(web.S.auth, undefined, 'the one-time verifier is dropped');
 assert.equal(loc.cleaned, web.REDIRECT, 'the code is wiped from the address bar');
