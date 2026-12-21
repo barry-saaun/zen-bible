@@ -43,15 +43,35 @@
   #sheet kbd { display: inline-block; min-width: 4.5em; font: 12px ui-monospace, monospace; }
   #sheet .note { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--dim); white-space: pre-wrap; }
 
+  #ref button { all: unset; pointer-events: auto; cursor: pointer; padding: 4px 10px; border-radius: 6px; }
+  #ref button:hover { color: var(--ink); }
+
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2; display: flex; gap: 2px; padding: 4px;
+         border-radius: 999px; background: var(--panel); box-shadow: 0 4px 20px rgba(0,0,0,.12); opacity: 0; pointer-events: none; transition: opacity .4s; }
+  #bar.show { opacity: 1; pointer-events: auto; }
+  #bar button { all: unset; cursor: pointer; padding: 6px 13px; border-radius: 999px; font: 12px -apple-system, sans-serif; color: var(--dim); }
+  #bar button:hover { color: var(--ink); background: color-mix(in srgb, var(--dim) 18%, transparent); }
+
+  #sheet .list { max-height: 46vh; overflow: auto; margin-top: 10px; }
+  #sheet .books { display: grid; grid-template-columns: repeat(3, 1fr); }
+  #sheet .grid { display: grid; grid-template-columns: repeat(8, 1fr); }
+  #sheet .list button { all: unset; cursor: pointer; padding: 5px 8px; border-radius: 6px; }
+  #sheet .grid button { text-align: center; }
+  #sheet .list button:hover { background: color-mix(in srgb, var(--dim) 22%, transparent); }
+  #sheet .list .hit { display: block; padding: 8px; }
+  #sheet .hit span { display: block; font: 16px/1.55 ui-serif, "New York", Georgia, serif; }
+  #sheet h4 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+
   #msg { position: fixed; left: 0; right: 0; bottom: 14px; text-align: center; color: var(--dim);
          font: 12px -apple-system, sans-serif; opacity: 0; transition: opacity .4s; pointer-events: none; }
   #msg.show { opacity: 1; }
 </style>
 </head>
 <body class="focus">
-<div id="ref"></div>
+<div id="ref"><button title="Search (g)"></button></div>
 <main></main>
 <div id="sheet" hidden></div>
+<nav id="bar"><button data-a="prev" title="Previous verse (←)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" id="hlbtn" title="h">Highlight</button><button data-a="note" title="n">Note</button><button data-a="next" title="Next verse (→)">›</button></nav>
 <div id="msg"></div>
 <script src="bible-html.js"></script>
 <script>
@@ -68,9 +88,10 @@ const native = m => window.webkit.messageHandlers.native.postMessage(m);
 const uuid = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 const book = b => BOOKS.find(x => x[0] === b);
 const pid = v => `${pos.b}.${pos.c}.${v}`;
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const spans = v => document.querySelectorAll(`main .yv-v[v="${CSS.escape(v)}"]`);
 
-let verses = [], idx = 0, seq = 0, sheetOpen = false, signingIn = null;
+let verses = [], idx = 0, seq = 0, sheetOpen = false;
 const cache = new Map();
 if (S.focus === false) document.body.classList.remove('focus');
 
@@ -93,17 +114,26 @@ function setTok(j) {
 }
 
 async function token() {
-  if (S.tok && Date.now() < S.tok.exp) return S.tok.access;
+  if (S.tok && Date.now() < S.tok.exp) {
+    return S.tok.access;
+  }
+
   if (S.tok?.refresh) {
     try {
       setTok(await api('POST', '/auth/token', { form: { grant_type: 'refresh_token', refresh_token: S.tok.refresh, client_id: S.appKey } }));
       return S.tok.access;
-    } catch { delete S.tok; save(); }
+    } catch {
+      // Refresh token expired or revoked: fall through to a fresh browser sign-in.
+      delete S.tok;
+      save();
+    }
   }
-  signingIn ||= native({ op: 'login', appKey: S.appKey })
-    .then(t => { setTok(JSON.parse(t)); loadHighlights(); })
-    .finally(() => { signingIn = null; });
-  await signingIn;
+
+  // Sign-in runs in the default browser; asking again replaces an abandoned attempt.
+  toast('Finish signing in to YouVersion in your browser…');
+  setTok(JSON.parse(await native({ op: 'login', appKey: S.appKey })));
+  toast('Signed in');
+  void loadHighlights();
   return S.tok.access;
 }
 
@@ -111,7 +141,7 @@ async function token() {
 async function load(b, c, want = 'first') {
   const my = ++seq, key = `${b}.${c}`;
   Object.assign(pos, { b, c });
-  $('#ref').textContent = `${book(b)[1]} ${c} · NIV`;
+  $('#ref button').textContent = `${book(b)[1]} ${c} · NIV`;
   try {
     if (!cache.has(key)) {
       const r = await api('GET', `/v1/bibles/${BIBLE}/passages/${key}?format=html&include_headings=true&include_notes=false`);
@@ -136,7 +166,10 @@ function focusVerse(smooth = true) {
   els[0]?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
   pos.v = verses[idx];
   save();
+  syncBar();
 }
+
+const syncBar = () => { $('#hlbtn').textContent = spans(verses[idx] ?? '')[0]?.classList.contains('hl') ? 'Unhighlight' : 'Highlight'; };
 
 function step(d) {
   const n = idx + d;
@@ -177,6 +210,7 @@ async function loadHighlights() {
     for (const h of r?.data || []) {
       spans(String(h.passage_id).split('.')[2] ?? '').forEach(e => { e.classList.add('hl'); e.style.setProperty('--c', '#' + h.color); });
     }
+    syncBar();
   } catch (e) { toast(e.message); }
 }
 
@@ -187,6 +221,7 @@ async function toggleHighlight() {
     if (on) await api('DELETE', `/v1/highlights/${pid(v)}?bible_id=${BIBLE}`, { auth: true });
     else await api('POST', '/v1/highlights', { auth: true, body: { request_id: uuid(), highlight: { bible_id: BIBLE, passage_id: pid(v), color: COLOR } } });
     els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
+    syncBar();
   } catch (e) { toast(e.message); }
 }
 
@@ -220,17 +255,67 @@ async function openNote() {
 function sheet(html) { $('#sheet').innerHTML = html; $('#sheet').hidden = false; sheetOpen = true; }
 function closeSheet() { $('#sheet').hidden = true; sheetOpen = false; }
 
-function goTo() {
-  sheet('<input id="go" placeholder="John 3:16 · ps 23 · 1 cor 13">');
-  $('#go').focus();
-  $('#go').onkeydown = e => {
+// One box: type a book to filter, "John 3:16" + ↵ to jump, anything else + ↵ to search the NIV text.
+function search() {
+  sheet('<input id="go" placeholder="Book, John 3:16, or words to search, then ↵"><div class="list" id="list"></div>');
+  const input = $('#go');
+  input.focus();
+  input.oninput = () => showBooks(input.value);
+  input.onkeydown = e => {
     if (e.key !== 'Enter') return;
-    const r = parseRef(e.target.value);
-    if (!r) return toast('Unknown reference');
-    closeSheet();
-    load(...r);
+    const q = input.value.trim(), r = /\d/.test(q) && parseRef(q), hits = matchBooks(q);
+    if (r) { closeSheet(); return load(...r); }
+    if (hits.length === 1) return showChapters(hits[0]);
+    if (q && !hits.length) searchVerses(q);
   };
+  showBooks('');
 }
+
+function matchBooks(q) {
+  q = q.replace(/\s+/g, '').toLowerCase();
+  return BOOKS.filter(b => b[1].replace(/\s+/g, '').toLowerCase().startsWith(q) || b[2].toLowerCase() === q);
+}
+
+function showBooks(q) {
+  const name = q.trim().replace(/([a-z])\s*\d+(\s*[:.]\s*\d*)?$/i, '$1'); // "John 3:1" filters as "John"
+  const grid = bs => `<div class="books">${bs.map(b => `<button data-b="${b[0]}">${b[1]}</button>`).join('')}</div>`;
+  const hits = matchBooks(name);
+  $('#list').innerHTML = !name ? `<h4>Old Testament</h4>${grid(BOOKS.slice(0, 39))}<h4>New Testament</h4>${grid(BOOKS.slice(39))}`
+    : hits.length ? grid(hits) : `<div class="dim">↵ to search the NIV for “${esc(q.trim())}”</div>`;
+}
+
+function showChapters(b) {
+  if (b[3] === 1) { closeSheet(); return load(b[0], 1); }
+  const nums = Array.from({ length: b[3] }, (_, i) => `<button data-b="${b[0]}" data-c="${i + 1}">${i + 1}</button>`).join('');
+  $('#list').innerHTML = `<h4><button data-back="1">‹ Books</button> ${b[1]}</h4><div class="grid">${nums}</div>`;
+}
+
+async function searchVerses(q) {
+  $('#list').innerHTML = '<div class="dim">Searching…</div>';
+  try {
+    const r = await api('GET', `/v1/search-verses?bible_id=${BIBLE}&page_size=15&query=${encodeURIComponent(q)}`);
+    const refs = (r?.verses || []).map(v => v.reference);
+    if (!refs.length) {
+      $('#list').innerHTML = `<div class="dim">Nothing found${r?.did_you_mean ? `. Did you mean “${esc(r.did_you_mean)}”?` : '.'}</div>`;
+      return;
+    }
+    // Search returns references only; fetch each verse's text.
+    const texts = await Promise.all(refs.map(ref => api('GET', `/v1/bibles/${BIBLE}/passages/${ref}?format=text`).then(p => p.content, () => '')));
+    if ($('#go')?.value.trim() !== q) return; // query changed meanwhile
+    $('#list').innerHTML = refs.map((ref, i) => {
+      const [b, c, v = ''] = ref.split('.');
+      return `<button class="hit" data-b="${esc(b)}" data-c="${esc(c)}" data-v="${esc(v.split('-')[0])}"><b>${esc(book(b)?.[1] ?? b)} ${esc(c)}${v ? ':' + esc(v) : ''}</b><span>${esc(texts[i])}</span></button>`;
+    }).join('');
+  } catch (e) { $('#list').textContent = e.message; }
+}
+
+$('#sheet').onclick = e => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.dataset.back) return showBooks($('#go')?.value || '');
+  if (t.dataset.c) { closeSheet(); return load(t.dataset.b, +t.dataset.c, t.dataset.v || 'first'); }
+  if (t.dataset.b) showChapters(book(t.dataset.b));
+};
 
 function setup() {
   sheet(`<b>YouVersion app key</b><div class="dim">From the YouVersion Platform portal. Stored on this Mac only.</div>
@@ -248,7 +333,7 @@ function setup() {
 
 function help() {
   const rows = [['→ j space', 'next verse'], ['← k', 'previous verse'], ['] ⇧→', 'next chapter'], ['[ ⇧←', 'previous chapter'],
-    ['g /', 'go to reference'], ['h', 'highlight / un-highlight'], ['n', 'note on this verse'], ['f', 'toggle focus dimming'],
+    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight'], ['n', 'note on this verse'], ['f', 'toggle focus dimming'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
 }
@@ -269,7 +354,7 @@ addEventListener('keydown', e => {
     ArrowRight: () => e.shiftKey ? chapter(1) : step(1), ArrowDown: () => step(1), j: () => step(1), ' ': () => step(1),
     ArrowLeft: () => e.shiftKey ? chapter(-1) : step(-1), ArrowUp: () => step(-1), k: () => step(-1),
     ']': () => chapter(1), '[': () => chapter(-1),
-    g: goTo, '/': goTo, h: toggleHighlight, n: openNote, ',': setup, '?': help,
+    g: search, '/': search, h: toggleHighlight, n: openNote, ',': setup, '?': help,
     f: () => { S.focus = document.body.classList.toggle('focus'); save(); },
   }[e.key];
   if (!act) return;
@@ -278,11 +363,23 @@ addEventListener('keydown', e => {
 });
 
 $('main').onclick = e => {
+  if (sheetOpen) return closeSheet();
   const el = e.target.closest('.yv-v[v]');
   if (!el || getSelection().toString()) return;
   idx = verses.indexOf(el.getAttribute('v'));
   focusVerse();
 };
+
+$('#ref').onclick = search;
+$('#bar').onclick = e => ({ prev: () => step(-1), next: () => step(1), search, hl: toggleHighlight, note: openNote })[e.target.closest('button')?.dataset.a]?.();
+// Clicking a control must not steal focus, or the next space/arrow key would hit the button instead of the reader.
+$('#bar').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
+let barTimer;
+addEventListener('mousemove', () => {
+  $('#bar').classList.add('show');
+  clearTimeout(barTimer);
+  barTimer = setTimeout(() => $('#bar').matches(':hover') || $('#bar').classList.remove('show'), 2500);
+});
 
 // ── Start ────────────────────────────────────────────────────────────────────
 if (window.webkit?.messageHandlers?.native) {
