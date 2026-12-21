@@ -88,7 +88,7 @@
 <div id="ref"><button title="Search (g)"></button></div>
 <main></main>
 <div id="sheet" hidden></div>
-<nav id="bar"><button data-a="prev" title="Previous verse (←)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" id="hlbtn" title="h">Highlight</button><button data-a="note" title="n">Note</button><button data-a="library" title="l">Library</button><button data-a="next" title="Next verse (→)">›</button></nav>
+<nav id="bar"><button data-a="prev" title="Previous chapter (← h)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" id="hlbtn" title="m">Highlight</button><button data-a="note" title="n">Note</button><button data-a="library" title="L">Library</button><button data-a="next" title="Next chapter (→ l)">›</button></nav>
 <section id="lib" hidden><div class="inner">
   <nav><span class="title">Your notes</span><button class="close">Close</button></nav>
   <div id="libList"></div>
@@ -428,8 +428,9 @@ function setup(reason = 'From the YouVersion Platform portal. Stored on this Mac
 }
 
 function help() {
-  const rows = [['→ j space', 'next verse'], ['← k', 'previous verse'], ['] ⇧→', 'next chapter'], ['[ ⇧←', 'previous chapter'],
-    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['l', 'library: all your notes'], ['f', 'toggle focus dimming'],
+  const rows = [['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
+    ['↓ j space', 'next verse'], ['↑ k', 'previous verse'],
+    ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['L', 'library: all your notes'], ['f', 'toggle focus dimming'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
 }
@@ -602,10 +603,11 @@ addEventListener('keydown', e => {
 
   if (sheetOpen || libOpen() || e.metaKey || e.ctrlKey || e.altKey || !S.appKey) return;
   const act = {
-    ArrowRight: () => e.shiftKey ? chapter(1) : step(1), ArrowDown: () => step(1, e.shiftKey), j: () => step(1), J: () => step(1, true), ' ': () => step(1),
-    ArrowLeft: () => e.shiftKey ? chapter(-1) : step(-1), ArrowUp: () => step(-1, e.shiftKey), k: () => step(-1), K: () => step(-1, true),
-    ']': () => chapter(1), '[': () => chapter(-1),
-    g: search, '/': search, h: toggleHighlight, n: openNote, l: () => library(), ',': setup, '?': help,
+    ArrowRight: () => chapter(1), l: () => chapter(1), ']': () => chapter(1),
+    ArrowLeft: () => chapter(-1), h: () => chapter(-1), '[': () => chapter(-1),
+    ArrowDown: () => step(1, e.shiftKey), j: () => step(1), J: () => step(1, true), ' ': () => step(1),
+    ArrowUp: () => step(-1, e.shiftKey), k: () => step(-1), K: () => step(-1, true),
+    g: search, '/': search, m: toggleHighlight, n: openNote, L: () => library(), ',': setup, '?': help,
     f: () => { S.focus = document.body.classList.toggle('focus'); save(); },
   }[e.key];
   if (!act) return;
@@ -658,7 +660,7 @@ $('main').onmouseup = () => {
 };
 
 $('#ref').onclick = search;
-$('#bar').onclick = e => ({ prev: () => step(-1), next: () => step(1), search, hl: toggleHighlight, note: openNote, library: () => library() })[e.target.closest('button')?.dataset.a]?.();
+$('#bar').onclick = e => ({ prev: () => chapter(-1), next: () => chapter(1), search, hl: toggleHighlight, note: openNote, library: () => library() })[e.target.closest('button')?.dataset.a]?.();
 // Clicking a control must not steal focus, or the next space/arrow key would hit the button instead of the reader.
 $('#bar').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
 let barTimer;
