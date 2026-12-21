@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zen Bible</title>
+<style>
+  :root { --bg: #f6f3ec; --ink: #2a2825; --dim: #b3ada2; --panel: #fffdf8; --hl: #f5d76e; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151413; --ink: #ddd7cd; --dim: #57534d; --panel: #1f1e1c; --hl: #c9a93a; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body { font: 21px/1.8 ui-serif, "New York", Georgia, serif; -webkit-font-smoothing: antialiased; }
+  .sans { font-family: -apple-system, system-ui, sans-serif; }
+
+  #ref { position: fixed; inset: 0 0 auto; padding: 10px 0 28px; text-align: center; z-index: 2;
+         font: 11px/1 -apple-system, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+         color: var(--dim); background: linear-gradient(var(--bg) 55%, transparent); pointer-events: none; }
+
+  main { max-width: 33em; margin: 0 auto; padding: 22vh 32px 50vh; }
+  main .yv-v { border-radius: 3px; transition: color .3s, background-color .3s; cursor: default;
+               -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  body.focus main { color: var(--dim); }
+  body.focus main .yv-v.on { color: var(--ink); }
+  main .yv-v.hl { background: color-mix(in srgb, var(--c, var(--hl)) 38%, transparent); }
+  main .yv-vlbl { font: 600 .5em/1 -apple-system, sans-serif; vertical-align: .9em; color: var(--dim); }
+  main .p, main .m, main .pi, main p { margin: 0 0 1em; }
+  main .q, main .q1 { margin: 0; padding-left: 1.2em; }
+  main .q2 { margin: 0; padding-left: 2.4em; }
+  main .yv-h, main .s, main .s1, main .s2, main .ms, main .mr, main .d {
+    font: 600 12px/1.5 -apple-system, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--dim); margin: 2.4em 0 1em; }
+  main [data-verse-footnote] { display: none; }
+
+  #sheet { position: fixed; left: 50%; bottom: 6vh; transform: translateX(-50%); z-index: 3;
+           width: min(32em, 90vw); padding: 18px 20px; border-radius: 12px; background: var(--panel);
+           box-shadow: 0 10px 40px rgba(0,0,0,.18); font: 14px/1.5 -apple-system, sans-serif; }
+  #sheet[hidden] { display: none; }
+  #sheet input, #sheet textarea { width: 100%; margin-top: 8px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--dim) 60%, transparent);
+           border-radius: 8px; background: transparent; color: var(--ink); font: 15px/1.5 -apple-system, sans-serif; outline: none; }
+  #sheet textarea { height: 8em; resize: none; }
+  #sheet .dim, #sheet kbd { color: var(--dim); }
+  #sheet kbd { display: inline-block; min-width: 4.5em; font: 12px ui-monospace, monospace; }
+  #sheet .note { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--dim); white-space: pre-wrap; }
+
+  #msg { position: fixed; left: 0; right: 0; bottom: 14px; text-align: center; color: var(--dim);
+         font: 12px -apple-system, sans-serif; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  #msg.show { opacity: 1; }
+</style>
+</head>
+<body class="focus">
+<div id="ref"></div>
+<main></main>
+<div id="sheet" hidden></div>
+<div id="msg"></div>
+<script src="bible-html.js"></script>
+<script>
+const BIBLE = 111;            // NIV
+const COLOR = 'f5d76e';       // highlight colour: 6 lowercase hex digits, no '#'
+const BOOKS = [["GEN","Genesis","Gen",50],["EXO","Exodus","Exod",40],["LEV","Leviticus","Lev",27],["NUM","Numbers","Num",36],["DEU","Deuteronomy","Deut",34],["JOS","Joshua","Josh",24],["JDG","Judges","Judg",21],["RUT","Ruth","Ruth",4],["1SA","1 Samuel","1Sam",31],["2SA","2 Samuel","2Sam",24],["1KI","1 Kings","1Kgs",22],["2KI","2 Kings","2Kgs",25],["1CH","1 Chronicles","1Chr",29],["2CH","2 Chronicles","2Chr",36],["EZR","Ezra","Ezra",10],["NEH","Nehemiah","Neh",13],["EST","Esther","Esth",10],["JOB","Job","Job",42],["PSA","Psalms","Ps",150],["PRO","Proverbs","Prov",31],["ECC","Ecclesiastes","Eccl",12],["SNG","Song of Songs","Song",8],["ISA","Isaiah","Isa",66],["JER","Jeremiah","Jer",52],["LAM","Lamentations","Lam",5],["EZK","Ezekiel","Ezek",48],["DAN","Daniel","Dan",12],["HOS","Hosea","Hos",14],["JOL","Joel","Joel",3],["AMO","Amos","Amos",9],["OBA","Obadiah","Obad",1],["JON","Jonah","Jonah",4],["MIC","Micah","Mic",7],["NAM","Nahum","Nah",3],["HAB","Habakkuk","Hab",3],["ZEP","Zephaniah","Zeph",3],["HAG","Haggai","Hag",2],["ZEC","Zechariah","Zech",14],["MAL","Malachi","Mal",4],["MAT","Matthew","Matt",28],["MRK","Mark","Mark",16],["LUK","Luke","Luke",24],["JHN","John","John",21],["ACT","Acts","Acts",28],["ROM","Romans","Rom",16],["1CO","1 Corinthians","1Cor",16],["2CO","2 Corinthians","2Cor",13],["GAL","Galatians","Gal",6],["EPH","Ephesians","Eph",6],["PHP","Philippians","Phil",4],["COL","Colossians","Col",4],["1TH","1 Thessalonians","1Thes",5],["2TH","2 Thessalonians","2Thes",3],["1TI","1 Timothy","1Tim",6],["2TI","2 Timothy","2Tim",4],["TIT","Titus","Titus",3],["PHM","Philemon","Phlm",1],["HEB","Hebrews","Heb",13],["JAS","James","Jas",5],["1PE","1 Peter","1Pet",5],["2PE","2 Peter","2Pet",3],["1JN","1 John","1John",5],["2JN","2 John","2John",1],["3JN","3 John","3John",1],["JUD","Jude","Jude",1],["REV","Revelation","Rev",22]];
+
+const $ = s => document.querySelector(s);
+// ponytail: app key + tokens live in this web view's localStorage (as the official web SDK does); Keychain if that ever matters.
+const S = JSON.parse(localStorage.zen || '{}');
+const save = () => { localStorage.zen = JSON.stringify(S); };
+const pos = S.pos ||= { b: 'JHN', c: 1, v: '1' };
+const native = m => window.webkit.messageHandlers.native.postMessage(m);
+const uuid = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+const book = b => BOOKS.find(x => x[0] === b);
+const pid = v => `${pos.b}.${pos.c}.${v}`;
+const spans = v => document.querySelectorAll(`main .yv-v[v="${CSS.escape(v)}"]`);
+
+let verses = [], idx = 0, seq = 0, sheetOpen = false, signingIn = null;
+const cache = new Map();
+if (S.focus === false) document.body.classList.remove('focus');
+
+// ── API ──────────────────────────────────────────────────────────────────────
+async function api(method, path, { body, form, auth } = {}) {
+  const headers = { 'X-YVP-App-Key': S.appKey };
+  if (auth) headers.Authorization = 'Bearer ' + await token();
+  if (body) headers['Content-Type'] = 'application/json';
+  if (form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  const r = await native({ op: 'fetch', method, url: 'https://api.youversion.com' + path, headers,
+                           body: form ? new URLSearchParams(form).toString() : body ? JSON.stringify(body) : null });
+  if (r.status === 401 && auth) { delete S.tok; save(); }
+  if (r.status >= 400) throw new Error(`${r.status} ${r.body.slice(0, 160)}`);
+  return r.status === 204 || !r.body ? null : JSON.parse(r.body);
+}
+
+function setTok(j) {
+  S.tok = { access: j.access_token, refresh: j.refresh_token || S.tok?.refresh, exp: Date.now() + ((j.expires_in || 3600) - 60) * 1000 };
+  save();
+}
+
+async function token() {
+  if (S.tok && Date.now() < S.tok.exp) return S.tok.access;
+  if (S.tok?.refresh) {
+    try {
+      setTok(await api('POST', '/auth/token', { form: { grant_type: 'refresh_token', refresh_token: S.tok.refresh, client_id: S.appKey } }));
+      return S.tok.access;
+    } catch { delete S.tok; save(); }
+  }
+  signingIn ||= native({ op: 'login', appKey: S.appKey })
+    .then(t => { setTok(JSON.parse(t)); loadHighlights(); })
+    .finally(() => { signingIn = null; });
+  await signingIn;
+  return S.tok.access;
+}
+
+// ── Reading ──────────────────────────────────────────────────────────────────
+async function load(b, c, want = 'first') {
+  const my = ++seq, key = `${b}.${c}`;
+  Object.assign(pos, { b, c });
+  $('#ref').textContent = `${book(b)[1]} ${c} · NIV`;
+  try {
+    if (!cache.has(key)) {
+      const r = await api('GET', `/v1/bibles/${BIBLE}/passages/${key}?format=html&include_headings=true&include_notes=false`);
+      cache.set(key, transformBibleHtmlForBrowser(r.content).html);
+    }
+  } catch (e) {
+    return toast(e.message.startsWith('403') ? 'This app key has no NIV licence yet. Accept it in the YouVersion Platform portal.' : e.message);
+  }
+  if (my !== seq) return; // a newer chapter was requested meanwhile
+  $('main').innerHTML = cache.get(key);
+  verses = [...new Set([...document.querySelectorAll('main .yv-v[v]')].map(e => e.getAttribute('v')))];
+  idx = want === 'last' ? verses.length - 1 : Math.max(0, verses.indexOf(want));
+  scrollTo(0, 0);
+  focusVerse(false);
+  loadHighlights();
+}
+
+function focusVerse(smooth = true) {
+  document.querySelectorAll('main .on').forEach(e => e.classList.remove('on'));
+  const els = spans(verses[idx] ?? '');
+  els.forEach(e => e.classList.add('on'));
+  els[0]?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+  pos.v = verses[idx];
+  save();
+}
+
+function step(d) {
+  const n = idx + d;
+  if (n >= 0 && n < verses.length) { idx = n; return focusVerse(); }
+  chapter(d, d < 0 ? 'last' : 'first');
+}
+
+function chapter(d, want = 'first') {
+  const [b, c] = moveChapter(pos.b, pos.c, d);
+  load(b, c, want);
+}
+
+// Next/previous chapter, crossing book boundaries (and wrapping Revelation ↔ Genesis).
+function moveChapter(b, c, d) {
+  let i = BOOKS.findIndex(x => x[0] === b);
+  c += d;
+  if (c < 1) { i = (i + BOOKS.length - 1) % BOOKS.length; c = BOOKS[i][3]; }
+  else if (c > BOOKS[i][3]) { i = (i + 1) % BOOKS.length; c = 1; }
+  return [BOOKS[i][0], c];
+}
+
+// "John 3:16", "ps 23", "1 cor 13.4", "song" -> [usfm, chapter, verse or "first"]
+function parseRef(s) {
+  const m = s.trim().match(/^(\d?\s*[a-z][a-z ]*?)\s*(\d+)?(?:\s*[:.]\s*(\d+))?$/i);
+  if (!m) return null;
+  const q = m[1].replace(/\s+/g, '').toLowerCase();
+  const b = BOOKS.find(x => x[2].toLowerCase() === q) || BOOKS.find(x => x[1].replace(/\s+/g, '').toLowerCase().startsWith(q));
+  return b ? [b[0], Math.min(+m[2] || 1, b[3]), m[3] || 'first'] : null;
+}
+
+// ── Highlights & notes (need sign-in) ────────────────────────────────────────
+async function loadHighlights() {
+  const key = `${pos.b}.${pos.c}`;
+  if (!S.tok) return; // reading never forces a sign-in
+  try {
+    const r = await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=${key}`, { auth: true });
+    if (key !== `${pos.b}.${pos.c}`) return;
+    for (const h of r?.data || []) {
+      spans(String(h.passage_id).split('.')[2] ?? '').forEach(e => { e.classList.add('hl'); e.style.setProperty('--c', '#' + h.color); });
+    }
+  } catch (e) { toast(e.message); }
+}
+
+async function toggleHighlight() {
+  const v = verses[idx], els = spans(v), on = els[0]?.classList.contains('hl');
+  if (!v) return;
+  try {
+    if (on) await api('DELETE', `/v1/highlights/${pid(v)}?bible_id=${BIBLE}`, { auth: true });
+    else await api('POST', '/v1/highlights', { auth: true, body: { request_id: uuid(), highlight: { bible_id: BIBLE, passage_id: pid(v), color: COLOR } } });
+    els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
+  } catch (e) { toast(e.message); }
+}
+
+async function openNote() {
+  const v = verses[idx], passage = pid(v);
+  if (!v) return;
+  sheet(`<b>${book(pos.b)[1]} ${pos.c}:${v}</b><div id="notes" class="dim"></div>
+         <textarea id="nt" placeholder="Write a note… (⌘↵ save, esc close)"></textarea>`);
+  $('#nt').focus();
+  $('#nt').onkeydown = async e => {
+    const content = e.target.value.trim();
+    if (!(e.key === 'Enter' && e.metaKey && content)) return;
+    try {
+      await api('POST', '/v1/notes', { auth: true, body: { request_id: uuid(), content, status: 'private', passage: { bible_id: BIBLE, passage_id: passage } } });
+      closeSheet();
+      toast('Note saved');
+    } catch (err) { toast(err.message); }
+  };
+  try {
+    const r = await api('GET', `/v1/notes?bible_id=${BIBLE}&passage_id=${passage}`, { auth: true });
+    for (const n of r?.data || []) {
+      const p = document.createElement('div');
+      p.className = 'note';
+      p.textContent = n.content; // user text: never innerHTML
+      $('#notes')?.append(p);
+    }
+  } catch (e) { toast(e.message); }
+}
+
+// ── Sheets ───────────────────────────────────────────────────────────────────
+function sheet(html) { $('#sheet').innerHTML = html; $('#sheet').hidden = false; sheetOpen = true; }
+function closeSheet() { $('#sheet').hidden = true; sheetOpen = false; }
+
+function goTo() {
+  sheet('<input id="go" placeholder="John 3:16 · ps 23 · 1 cor 13">');
+  $('#go').focus();
+  $('#go').onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    const r = parseRef(e.target.value);
+    if (!r) return toast('Unknown reference');
+    closeSheet();
+    load(...r);
+  };
+}
+
+function setup() {
+  sheet(`<b>YouVersion app key</b><div class="dim">From the YouVersion Platform portal. Stored on this Mac only.</div>
+         <input id="key" placeholder="Paste app key, then ↵">`);
+  $('#key').value = S.appKey || '';
+  $('#key').focus();
+  $('#key').onkeydown = e => {
+    const k = e.target.value.trim();
+    if (e.key !== 'Enter' || !k) return;
+    if (k !== S.appKey) { S.appKey = k; delete S.tok; cache.clear(); save(); }
+    closeSheet();
+    load(pos.b, pos.c, pos.v);
+  };
+}
+
+function help() {
+  const rows = [['→ j space', 'next verse'], ['← k', 'previous verse'], ['] ⇧→', 'next chapter'], ['[ ⇧←', 'previous chapter'],
+    ['g /', 'go to reference'], ['h', 'highlight / un-highlight'], ['n', 'note on this verse'], ['f', 'toggle focus dimming'],
+    [',', 'app key'], ['esc', 'close']];
+  sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
+}
+
+let tt;
+function toast(m) {
+  $('#msg').textContent = m;
+  $('#msg').classList.add('show');
+  clearTimeout(tt);
+  tt = setTimeout(() => $('#msg').classList.remove('show'), 5000);
+}
+
+// ── Input ────────────────────────────────────────────────────────────────────
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') return closeSheet();
+  if (sheetOpen || e.metaKey || e.ctrlKey || e.altKey || !S.appKey) return;
+  const act = {
+    ArrowRight: () => e.shiftKey ? chapter(1) : step(1), ArrowDown: () => step(1), j: () => step(1), ' ': () => step(1),
+    ArrowLeft: () => e.shiftKey ? chapter(-1) : step(-1), ArrowUp: () => step(-1), k: () => step(-1),
+    ']': () => chapter(1), '[': () => chapter(-1),
+    g: goTo, '/': goTo, h: toggleHighlight, n: openNote, ',': setup, '?': help,
+    f: () => { S.focus = document.body.classList.toggle('focus'); save(); },
+  }[e.key];
+  if (!act) return;
+  e.preventDefault();
+  act();
+});
+
+$('main').onclick = e => {
+  const el = e.target.closest('.yv-v[v]');
+  if (!el || getSelection().toString()) return;
+  idx = verses.indexOf(el.getAttribute('v'));
+  focusVerse();
+};
+
+// ── Start ────────────────────────────────────────────────────────────────────
+if (window.webkit?.messageHandlers?.native) {
+  if (S.appKey) { load(pos.b, pos.c, pos.v); toast('? for keys'); }
+  else setup();
+}
+</script>
+</body>
+</html>
