@@ -62,6 +62,24 @@
   #sheet .hit span { display: block; font: 16px/1.55 ui-serif, "New York", Georgia, serif; }
   #sheet h4 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
 
+  #lib { position: fixed; inset: 0; z-index: 4; overflow: auto; background: var(--bg); }
+  #lib[hidden] { display: none; }
+  #lib .inner { max-width: 33em; margin: 0 auto; padding: 48px 32px 30vh; }
+  #lib nav { position: sticky; top: 0; display: flex; gap: 4px; padding: 12px 0; background: var(--bg); }
+  #lib nav button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 999px;
+                    font: 600 11px/1 -apple-system, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+  #lib nav button.active, #lib nav button:hover { color: var(--ink); background: color-mix(in srgb, var(--dim) 18%, transparent); }
+  #lib nav .close { margin-left: auto; }
+  #lib .dim { color: var(--dim); font: 14px -apple-system, sans-serif; padding: 16px 0; }
+  #lib .item { all: unset; display: block; cursor: pointer; padding: 18px 0; border-bottom: 1px solid color-mix(in srgb, var(--dim) 25%, transparent); }
+  #lib .item b { display: block; margin-bottom: 4px; font: 600 11px/1.4 -apple-system, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  #lib .item:hover b { color: var(--ink); }
+  #lib .item .verse { font: 17px/1.65 ui-serif, "New York", Georgia, serif; }
+  #lib .item .verse.hl { background: color-mix(in srgb, var(--c, var(--hl)) 38%, transparent);
+                         -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  #lib .item .note { margin-top: 8px; font: 15px/1.55 -apple-system, sans-serif; white-space: pre-wrap; }
+  #lib .item .note:empty { display: none; }
+
   #msg { position: fixed; left: 0; right: 0; bottom: 14px; text-align: center; color: var(--dim);
          font: 12px -apple-system, sans-serif; opacity: 0; transition: opacity .4s; pointer-events: none; }
   #msg.show { opacity: 1; }
@@ -71,7 +89,11 @@
 <div id="ref"><button title="Search (g)"></button></div>
 <main></main>
 <div id="sheet" hidden></div>
-<nav id="bar"><button data-a="prev" title="Previous verse (←)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" id="hlbtn" title="h">Highlight</button><button data-a="note" title="n">Note</button><button data-a="next" title="Next verse (→)">›</button></nav>
+<nav id="bar"><button data-a="prev" title="Previous verse (←)">‹</button><button data-a="search" title="g">Search</button><button data-a="hl" id="hlbtn" title="h">Highlight</button><button data-a="note" title="n">Note</button><button data-a="library" title="l">Library</button><button data-a="next" title="Next verse (→)">›</button></nav>
+<section id="lib" hidden><div class="inner">
+  <nav><button data-tab="notes">Notes</button><button data-tab="highlights">Highlights</button><button class="close" data-close="1">Close</button></nav>
+  <div id="libList"></div>
+</div></section>
 <div id="msg"></div>
 <script src="bible-html.js"></script>
 <script>
@@ -93,6 +115,8 @@ const spans = v => document.querySelectorAll(`main .yv-v[v="${CSS.escape(v)}"]`)
 
 let verses = [], idx = 0, seq = 0, sheetOpen = false, anchor = null, selectedAt = 0;
 const cache = new Map();
+const textCache = new Map();
+let libTab = 'notes', hlCache = null;
 if (S.focus === false) document.body.classList.remove('focus');
 
 // ── API ──────────────────────────────────────────────────────────────────────
@@ -266,6 +290,7 @@ async function toggleHighlight() {
     }
 
     els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
+    hlCache = null;
     syncBar();
   } catch (e) {
     toast(e.message);
@@ -383,7 +408,7 @@ function setup() {
 
 function help() {
   const rows = [['→ j space', 'next verse'], ['← k', 'previous verse'], ['] ⇧→', 'next chapter'], ['[ ⇧←', 'previous chapter'],
-    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['f', 'toggle focus dimming'],
+    ['g /', 'search books, references, words'], ['h', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['l', 'library: all notes and highlights'], ['f', 'toggle focus dimming'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
 }
@@ -396,6 +421,218 @@ function toast(m) {
   tt = setTimeout(() => $('#msg').classList.remove('show'), 5000);
 }
 
+// ── Library: all notes and highlights ────────────────────────────────────────
+const libOpen = () => !$('#lib').hidden;
+
+function library(tab = libTab) {
+  libTab = tab;
+  $('#lib').hidden = false;
+  $('#lib').scrollTop = 0;
+  document.querySelectorAll('#lib [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  libStatus('Loading…');
+
+  void (tab === 'notes' ? showNotes() : showHighlights());
+}
+
+function closeLibrary() {
+  $('#lib').hidden = true;
+}
+
+function libStatus(text) {
+  $('#libList').innerHTML = '<div class="dim"></div>';
+  $('#libList .dim').textContent = text;
+}
+
+// "JHN.3.16-18" -> "John 3:16–18"
+function refLabel(p) {
+  const [b, c, v] = p.split('.');
+  return `${book(b)?.[1] ?? b} ${c}${v ? ':' + v.replace('-', '–') : ''}`;
+}
+
+// Runs fn over items, at most n at a time.
+async function pool(items, n, fn) {
+  const queue = [...items];
+  const worker = async () => {
+    while (queue.length) {
+      await fn(queue.shift());
+    }
+  };
+
+  await Promise.all(Array.from({ length: n }, worker));
+}
+
+function passageText(p) {
+  if (!textCache.has(p)) {
+    // A missing snippet shouldn't break the list, so a failed fetch just shows no text.
+    textCache.set(p, api('GET', `/v1/bibles/${BIBLE}/passages/${p}?format=text`).then(r => r.content, () => ''));
+  }
+  return textCache.get(p);
+}
+
+// items: [{ pid, note?, color?, date? }]
+function renderItems(items, empty) {
+  if (!items.length) {
+    return libStatus(empty);
+  }
+
+  const list = $('#libList');
+  list.innerHTML = '';
+
+  for (const it of items) {
+    const el = document.createElement('button');
+    el.className = 'item';
+    el.dataset.p = it.pid ?? '';
+    el.innerHTML = '<b></b><div class="verse"></div><div class="note"></div>';
+
+    const when = it.date ? ' · ' + new Date(it.date).toLocaleDateString() : '';
+    el.querySelector('b').textContent = (it.pid ? refLabel(it.pid) : 'No passage') + when;
+    el.querySelector('.note').textContent = it.note ?? ''; // user text: never innerHTML
+
+    if (it.color) {
+      el.querySelector('.verse').classList.add('hl');
+      el.querySelector('.verse').style.setProperty('--c', '#' + it.color);
+    }
+    list.append(el);
+  }
+
+  const withPassage = [...list.querySelectorAll('.item')].filter(el => el.dataset.p);
+  void pool(withPassage, 6, async el => {
+    el.querySelector('.verse').textContent = await passageText(el.dataset.p);
+  });
+}
+
+async function showNotes() {
+  const notes = [];
+  let page = '';
+
+  try {
+    do {
+      const r = await api('GET', `/v1/notes?page_size=99${page ? '&page_token=' + encodeURIComponent(page) : ''}`, { auth: true });
+      notes.push(...(r?.data || []));
+      page = r?.next_page_token;
+    } while (page);
+  } catch (e) {
+    return libStatus(e.message);
+  }
+
+  if (libTab !== 'notes' || !libOpen()) {
+    return;
+  }
+
+  notes.sort((a, b) => (b.created_dt || '').localeCompare(a.created_dt || ''));
+  renderItems(notes.map(n => ({
+    pid: n.passage?.passage_id,
+    note: [n.title, n.content].filter(Boolean).join('\n'),
+    date: n.created_dt,
+  })), 'No notes yet. Select a verse and press n.');
+}
+
+// The API only lists highlights for a given passage, so ask book by book.
+// If it won't take a whole book, fall back to every chapter (~1,200 requests).
+async function showHighlights() {
+  if (!hlCache) {
+    try {
+      await token(); // sign in once, before the parallel requests
+
+      const scan = async ids => {
+        const found = [];
+        let done = 0;
+
+        await pool(ids, 8, async id => {
+          const r = await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=${id}`, { auth: true });
+          found.push(...(r?.data || []));
+          done++;
+
+          if (libTab === 'highlights' && ids.length > 66) {
+            libStatus(`Looking through every chapter… ${done} / ${ids.length}`);
+          }
+        });
+        return found;
+      };
+
+      let bookLevel = true;
+      try {
+        await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=GEN`, { auth: true });
+      } catch (e) {
+        if (!/^4\d\d/.test(e.message) || e.message.startsWith('401')) {
+          throw e;
+        }
+        bookLevel = false;
+      }
+
+      const chapters = BOOKS.flatMap(b => Array.from({ length: b[3] }, (_, i) => `${b[0]}.${i + 1}`));
+      hlCache = groupHighlights(await scan(bookLevel ? BOOKS.map(b => b[0]) : chapters));
+    } catch (e) {
+      return libStatus(e.message);
+    }
+  }
+
+  if (libTab !== 'highlights' || !libOpen()) {
+    return;
+  }
+
+  renderItems(hlCache, 'No highlights yet. Select a verse and press h.');
+}
+
+// Per-verse highlights -> ranges of neighbouring verses with the same colour, in Bible order.
+function groupHighlights(list) {
+  const order = new Map(BOOKS.map((b, i) => [b[0], i]));
+  const rows = list
+    .map(h => {
+      const [b, c, v] = String(h.passage_id).split('.');
+      return { b, c: +c, v: parseInt(v, 10), color: h.color };
+    })
+    .filter(r => order.has(r.b) && r.v)
+    .sort((x, y) => order.get(x.b) - order.get(y.b) || x.c - y.c || x.v - y.v);
+  const groups = [];
+
+  for (const r of rows) {
+    const last = groups.at(-1);
+
+    if (last && last.b === r.b && last.c === r.c && last.color === r.color && r.v <= last.end + 1) {
+      last.end = Math.max(last.end, r.v);
+      continue;
+    }
+    groups.push({ ...r, end: r.v });
+  }
+  return groups.map(g => ({ pid: `${g.b}.${g.c}.${g.v}${g.end > g.v ? '-' + g.end : ''}`, color: g.color }));
+}
+
+// Open a passage from the library, selecting the whole range.
+async function jumpTo(p) {
+  const [b, c, v = ''] = p.split('.');
+  const [start, end = start] = v.split('-');
+
+  closeLibrary();
+  await load(b, +c, start || 'first');
+
+  if (end !== start && verses.includes(end)) {
+    anchor = verses.indexOf(start);
+    idx = verses.indexOf(end);
+    focusVerse(false);
+  }
+}
+
+$('#lib nav').onclick = e => {
+  const t = e.target.closest('button');
+
+  if (t?.dataset.close) {
+    return closeLibrary();
+  }
+
+  if (t?.dataset.tab) {
+    library(t.dataset.tab);
+  }
+};
+
+$('#libList').onclick = e => {
+  const it = e.target.closest('.item');
+
+  if (it?.dataset.p) {
+    void jumpTo(it.dataset.p);
+  }
+};
+
 // ── Input ────────────────────────────────────────────────────────────────────
 addEventListener('keydown', e => {
   if (e.key === 'Escape') {
@@ -403,16 +640,20 @@ addEventListener('keydown', e => {
       return closeSheet();
     }
 
+    if (libOpen()) {
+      return closeLibrary();
+    }
+
     anchor = null; // esc with no sheet open drops a multi-verse selection
     return focusVerse();
   }
 
-  if (sheetOpen || e.metaKey || e.ctrlKey || e.altKey || !S.appKey) return;
+  if (sheetOpen || libOpen() || e.metaKey || e.ctrlKey || e.altKey || !S.appKey) return;
   const act = {
     ArrowRight: () => e.shiftKey ? chapter(1) : step(1), ArrowDown: () => step(1, e.shiftKey), j: () => step(1), J: () => step(1, true), ' ': () => step(1),
     ArrowLeft: () => e.shiftKey ? chapter(-1) : step(-1), ArrowUp: () => step(-1, e.shiftKey), k: () => step(-1), K: () => step(-1, true),
     ']': () => chapter(1), '[': () => chapter(-1),
-    g: search, '/': search, h: toggleHighlight, n: openNote, ',': setup, '?': help,
+    g: search, '/': search, h: toggleHighlight, n: openNote, l: () => library(), ',': setup, '?': help,
     f: () => { S.focus = document.body.classList.toggle('focus'); save(); },
   }[e.key];
   if (!act) return;
@@ -465,7 +706,7 @@ $('main').onmouseup = () => {
 };
 
 $('#ref').onclick = search;
-$('#bar').onclick = e => ({ prev: () => step(-1), next: () => step(1), search, hl: toggleHighlight, note: openNote })[e.target.closest('button')?.dataset.a]?.();
+$('#bar').onclick = e => ({ prev: () => step(-1), next: () => step(1), search, hl: toggleHighlight, note: openNote, library: () => library() })[e.target.closest('button')?.dataset.a]?.();
 // Clicking a control must not steal focus, or the next space/arrow key would hit the button instead of the reader.
 $('#bar').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
 let barTimer;
