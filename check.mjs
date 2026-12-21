@@ -122,6 +122,8 @@ const calls = run(`
   verses = ['1', '2', '3'];
   S.appKey = 'k';
   globalThis.__picked = () => picked;
+  globalThis.__sel = () => selection().join(',');
+  search = () => calls.push('search');
   return calls;`);
 
 for (const key of ['ArrowRight', 'l', 'ArrowLeft', 'h', 'ArrowDown', 'j', 'k', 'J', 'm', 'L']) {
@@ -170,5 +172,43 @@ assert.deepEqual(calls, ['select 1', 'select 1', 'select 3']);
 assert.equal(__picked(), true);
 on.keydown({ key: 'Escape', preventDefault() {} });
 assert.equal(__picked(), false, 'esc puts the pill away');
+
+// ── Touch: hold and drag to select, two-finger tap to search ─────────────────
+const verseAt = y => (y < 100 ? '1' : y < 200 ? '2' : '3');
+const finger = (x, y) => ({ clientX: x, clientY: y });
+const touchEv = (...touches) => ({ touches, target: tapOn(verseAt(touches[0].clientY)), preventDefault() { this.prevented = true; } });
+
+document.elementFromPoint = (x, y) => tapOn(verseAt(y));
+
+on.touchstart(touchEv(finger(50, 50)));
+await pause(400);                        // held on verse 1
+const drag = touchEv(finger(50, 250));   // ...then dragged to verse 3
+on.touchmove(drag);
+on.touchend({ touches: [] });
+assert.equal(drag.prevented, true, 'the page holds still while selecting');
+assert.equal(__sel(), '1,2,3');
+assert.equal(__picked(), true, 'a held selection shows the pill');
+on.click({ target: tapOn('3'), clientY: 250 });
+assert.equal(__sel(), '1,2,3', 'the lifted finger does not undo it');
+
+on.keydown({ key: 'Escape', preventDefault() {} });
+on.touchstart(touchEv(finger(50, 50)));
+const scroll = touchEv(finger(50, 250)); // moving straight away is a scroll
+on.touchmove(scroll);
+await pause(400);
+on.touchend({ touches: [] });
+assert.equal(scroll.prevented, undefined, 'a quick drag still scrolls');
+assert.equal(__picked(), false);
+
+calls.length = 0;
+on.touchstart(touchEv(finger(50, 50)));
+on.touchstart(touchEv(finger(50, 50), finger(150, 60)));
+on.touchend({ touches: [finger(150, 60)] });
+on.touchend({ touches: [] });
+on.touchstart(touchEv(finger(50, 50)));  // a pinch is not a tap
+on.touchstart(touchEv(finger(50, 50), finger(150, 60)));
+on.touchmove(touchEv(finger(20, 20), finger(180, 90)));
+on.touchend({ touches: [] });
+assert.deepEqual(calls, ['search'], 'a two-finger tap opens search, a pinch does not');
 
 console.log('all checks passed');

@@ -10,6 +10,7 @@
   }
   * { box-sizing: border-box; }
   html { touch-action: pan-y pinch-zoom; } /* horizontal swipes turn chapters; no double-tap zoom delaying taps */
+  @media (pointer: coarse) { main { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } } /* touch: hold-and-drag selects verses, not text */
   * { scrollbar-width: none; }      /* no scrollbars anywhere; wheel, trackpad and keys still scroll */
   ::-webkit-scrollbar { display: none; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); }
@@ -201,15 +202,19 @@ async function load(b, c, want = 'first') {
   picked = false;
   idx = want === 'last' ? verses.length - 1 : Math.max(0, verses.indexOf(want));
   scrollTo(0, 0);
-  focusVerse(false);
+  focusVerse('auto');
   loadHighlights();
 }
 
-function focusVerse(smooth = true) {
+// scroll: how to bring the verse to mid-screen ('smooth', or 'auto' to jump), or 'none' to leave the page where it is.
+function focusVerse(scroll = 'smooth') {
   document.querySelectorAll('main .on').forEach(e => e.classList.remove('on'));
   selection().forEach(v => spans(v).forEach(e => e.classList.add('on')));
 
-  spans(verses[idx] ?? '')[0]?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+  if (scroll !== 'none') {
+    spans(verses[idx] ?? '')[0]?.scrollIntoView({ block: 'center', behavior: scroll });
+  }
+
   pos.v = verses[idx];
   save();
   syncBar();
@@ -501,6 +506,7 @@ function help() {
   const rows = [['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
     ['↓ j space', 'next verse'], ['↑ k', 'previous verse'],
     ['swipe', 'left / right: next / previous chapter'], ['tap', 'a verse selects it; empty space below / above: next / previous verse'],
+    ['hold, drag', 'select several verses (touch)'], ['2-finger tap', 'search (touch)'],
     ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['L', 'library: all your notes'], ['f', 'toggle focus dimming'], [';', 'show / hide the control bar'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
@@ -647,7 +653,7 @@ async function jumpTo(p) {
   if (end !== start && verses.includes(end)) {
     anchor = verses.indexOf(start);
     idx = verses.indexOf(end);
-    focusVerse(false);
+    focusVerse('auto');
   }
 }
 
@@ -767,6 +773,77 @@ addEventListener('wheel', e => {
     wheelX = null;
   }
 }, { passive: true });
+
+// Touch: hold a verse, then drag across others to select them; the page holds still meanwhile.
+// Two fingers tapped together open search.
+let hold = 0, ranging = false, touchFrom = null, twoAt = 0;
+
+addEventListener('touchstart', e => {
+  const t = e.touches;
+
+  clearTimeout(hold);
+  ranging = false;
+  touchFrom = reading() ? [t[0].clientX, t[0].clientY] : null;
+  twoAt = touchFrom && t.length === 2 ? Date.now() : 0;
+
+  const el = touchFrom && t.length === 1 && e.target.closest?.('.yv-v[v]');
+
+  if (!el) {
+    return;
+  }
+
+  hold = setTimeout(() => {
+    ranging = true;
+    swipeFrom = null; // a held drag selects; it never turns the chapter
+    anchor = idx = verses.indexOf(el.getAttribute('v'));
+    picked = true;
+    focusVerse('none');
+  }, 350);
+});
+addEventListener('touchmove', e => {
+  const t = e.touches[0];
+
+  if (!touchFrom) {
+    return;
+  }
+
+  if (!ranging) {
+    if (Math.hypot(t.clientX - touchFrom[0], t.clientY - touchFrom[1]) > 10) {
+      clearTimeout(hold); // moving before the hold is a scroll, swipe or pinch
+      twoAt = 0;
+    }
+    return;
+  }
+
+  e.preventDefault(); // hold the page still while selecting
+
+  const v = document.elementFromPoint(t.clientX, t.clientY)?.closest('.yv-v[v]')?.getAttribute('v');
+  const i = verses.indexOf(v);
+
+  if (i >= 0 && i !== idx) {
+    idx = i;
+    focusVerse('none');
+  }
+}, { passive: false });
+addEventListener('touchend', e => {
+  clearTimeout(hold);
+
+  if (ranging) {
+    ranging = false;
+    selectedAt = Date.now(); // the click a lifted finger may send must not undo the selection
+    return;
+  }
+
+  if (twoAt && e.touches.length === 0 && Date.now() - twoAt < 300) {
+    twoAt = 0;
+    search();
+  }
+});
+addEventListener('touchcancel', () => {
+  clearTimeout(hold);
+  ranging = false;
+  twoAt = 0;
+});
 
 // Shift-click extends the verse selection, not the browser's text selection.
 $('main').onmousedown = e => {
