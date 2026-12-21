@@ -1,0 +1,11 @@
+<!-- Zen Bible icon: "a lamp to my feet" (Psalm 119:105). Source for icon.png; square and full-bleed, the OS rounds the corners. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#F6F3EC"/>
+  <g transform="translate(0 22)">
+    <!-- flame, leaning slightly right, with an inner tongue cut out -->
+    <path fill="#D4A13A" d="M268 110 C266 150 222 170 220 222 C218 254 236 272 257 272 C280 272 296 254 293 224 C290 196 270 180 276 150 C278 136 275 122 268 110 Z"/>
+    <path fill="#F6F3EC" d="M256 266 C244 256 240 234 254 206 C254 230 270 242 267 258 C265 265 261 267 256 266 Z"/>
+    <!-- open book: two tapering wings meeting in a V at the spine -->
+    <path fill="#2A2825" d="M108 306 C158 266 222 262 256 318 C290 262 354 266 404 306 C352 284 292 290 256 348 C220 290 160 284 108 306 Z"/>
+  </g>
+</svg>
