@@ -129,6 +129,14 @@ async function api(method, path, { body, form, auth } = {}) {
   const r = await native({ op: 'fetch', method, url: 'https://api.youversion.com' + path, headers,
                            body: form ? new URLSearchParams(form).toString() : body ? JSON.stringify(body) : null });
   if (r.status === 401 && auth) { delete S.tok; save(); }
+
+  // A rate-limited or rejected app key can't be fixed by retrying: ask for another one.
+  if (r.status === 429) {
+    setup('YouVersion is rate-limiting this app key. Paste a new key, or press esc and try again later.');
+  } else if (r.status === 401 && !auth) {
+    setup('YouVersion rejected this app key. Paste a valid one.');
+  }
+
   if (r.status >= 400) throw new Error(`${r.status} ${r.body.slice(0, 160)}`);
   return r.status === 204 || !r.body ? null : JSON.parse(r.body);
 }
@@ -400,15 +408,20 @@ $('#sheet').onclick = e => {
   if (t.dataset.b) showChapters(book(t.dataset.b));
 };
 
-function setup() {
-  sheet(`<b>YouVersion app key</b><div class="dim">From the YouVersion Platform portal. Stored on this Mac only.</div>
+function setup(reason = 'From the YouVersion Platform portal. Stored on this Mac only.') {
+  if (sheetOpen && $('#key')) {
+    return; // already asking
+  }
+
+  sheet(`<b>YouVersion app key</b><div class="dim"></div>
          <input id="key" placeholder="Paste app key, then ↵">`);
+  $('#sheet .dim').textContent = reason;
   $('#key').value = S.appKey || '';
   $('#key').focus();
   $('#key').onkeydown = e => {
     const k = e.target.value.trim();
     if (e.key !== 'Enter' || !k) return;
-    if (k !== S.appKey) { S.appKey = k; delete S.tok; cache.clear(); save(); }
+    if (k !== S.appKey) { S.appKey = k; delete S.tok; cache.clear(); textCache.clear(); save(); } // the old sign-in belongs to the old key
     closeSheet();
     load(pos.b, pos.c, pos.v);
   };
