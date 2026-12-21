@@ -21,4 +21,6 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict></plist>
 EOF
 codesign --force --sign - "$APP"
-du -sh "$APP"
+rm -rf "/Applications/$APP"
+ditto "$APP" "/Applications/$APP"
+du -sh "/Applications/$APP"
