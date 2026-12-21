@@ -69,6 +69,9 @@ function sanitizeBibleHtmlDocument(doc) {
   }
 }
 function wrapVerseContent(doc) {
+  // From platform-core 3.5.0: poetry and indented blocks count as verse paragraphs, so a verse spanning several lines is wrapped on every line.
+  const verseBlockSelector = ".p, p, .d, .q, .q1, .q2, .q3, .q4, .qm, .qm1, .qm2, .qm3, .qm4, .qr, .qc, .m, .mi, .pi, .pi1, .pi2, .pi3, .pi4, .pc, .pr, .pm, .pmo, .pmc, .pmr, .li, .li1, .li2, .li3, .li4";
+
   function wrapParagraphContent(doc2, paragraph, verseNum) {
     const children = Array.from(paragraph.childNodes);
     if (children.length === 0) return;
@@ -95,7 +98,7 @@ function wrapVerseContent(doc) {
         continue;
       }
       if (currentParagraph.querySelector(".yv-v[v]")) break;
-      if (currentParagraph.classList.contains("p") || currentParagraph.tagName === "P") {
+      if (currentParagraph.matches(verseBlockSelector)) {
         wrapParagraphContent(doc2, currentParagraph, verseNum);
       }
       currentParagraph = currentParagraph.nextElementSibling;
@@ -117,8 +120,8 @@ function wrapVerseContent(doc) {
     const nextMarker = markers[index + 1];
     const nodesToWrap = collectNodesBetweenMarkers(marker, nextMarker);
     if (nodesToWrap.length === 0) return;
-    const currentParagraph = marker.closest(".p, p, div.p");
-    const nextParagraph = nextMarker?.closest(".p, p, div.p") || null;
+    const currentParagraph = marker.closest(verseBlockSelector);
+    const nextParagraph = nextMarker?.closest(verseBlockSelector) || null;
     const doc2 = marker.ownerDocument;
     wrapNodesInVerse(marker, verseNum, nodesToWrap);
     handleParagraphWrapping(doc2, currentParagraph, nextParagraph, verseNum);
