@@ -433,7 +433,7 @@ function setup(reason = 'From the YouVersion Platform portal. Stored on this Mac
 function help() {
   const rows = [['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
     ['↓ j space', 'next verse'], ['↑ k', 'previous verse'],
-    ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['L', 'library: all your notes'], ['f', 'toggle focus dimming'],
+    ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['L', 'library: all your notes'], ['f', 'toggle focus dimming'], [';', 'show / hide the control bar'],
     [',', 'app key'], ['esc', 'close']];
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
 }
@@ -615,6 +615,7 @@ addEventListener('keydown', e => {
     ArrowDown: () => step(1, e.shiftKey), j: () => step(1), J: () => step(1, true), ' ': () => step(1),
     ArrowUp: () => step(-1, e.shiftKey), k: () => step(-1), K: () => step(-1, true),
     g: search, '/': search, m: toggleHighlight, n: openNote, L: () => library(), ',': setup, '?': help,
+    ';': () => $('#bar').classList.toggle('show'), // the control bar stays hidden until asked for
     f: () => { S.focus = document.body.classList.toggle('focus'); save(); },
   }[e.key];
   if (!act) return;
@@ -670,12 +671,6 @@ $('#ref').onclick = search;
 $('#bar').onclick = e => ({ prev: () => chapter(-1), next: () => chapter(1), search, hl: toggleHighlight, note: openNote, library: () => library() })[e.target.closest('button')?.dataset.a]?.();
 // Clicking a control must not steal focus, or the next space/arrow key would hit the button instead of the reader.
 $('#bar').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
-let barTimer;
-addEventListener('mousemove', () => {
-  $('#bar').classList.add('show');
-  clearTimeout(barTimer);
-  barTimer = setTimeout(() => $('#bar').matches(':hover') || $('#bar').classList.remove('show'), 2500);
-});
 
 // ── Start ────────────────────────────────────────────────────────────────────
 if (window.webkit?.messageHandlers?.native) {
