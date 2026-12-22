@@ -14,6 +14,7 @@ Object.assign(globalThis, {
   addEventListener() {},
   window: {},
   location: { origin: 'https://example.test', pathname: '/zen-bible/index.html', search: '' },
+  matchMedia: () => ({ matches: false }), // a wide screen; the phone checks narrow it
 });
 
 // Evaluates the page script, then `tail` inside the same scope; returns what tail returns.
@@ -258,6 +259,41 @@ on.touchmove(touchEv(finger(20, 20), finger(180, 90)));
 on.touchend({ touches: [] });
 
 assert.deepEqual(calls, ['search'], 'a two-finger tap opens search, a pinch does not');
+
+// ── Phones: the focus follows scrolling ──────────────────────────────────────
+// Verse 1 starts 300px down the page; verses 2 and 3 begin at 350px and 450px. The screen is 800px tall.
+const docVerse = y => (y < 350 ? '1' : y < 450 ? '2' : '3');
+const scrollTo = y => { globalThis.scrollY = y; on.scroll(); };
+
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.CSS = { escape: String };
+globalThis.requestAnimationFrame = f => f();
+document.elementFromPoint = (x, y) => tapOn(docVerse(y + scrollY));
+document.querySelectorAll = sel => (sel.startsWith('main .yv-v') ? [{ getBoundingClientRect: () => ({ top: 300 - scrollY, bottom: 330 - scrollY }) }] : []);
+document.querySelector = sel => ({ ...realQS(), hidden: true, getBoundingClientRect: () => ({ left: 0, width: 390 }) });
+
+globalThis.scrollY = 0;
+on.keydown({ key: 'Escape', preventDefault() {} });
+calls.length = 0;
+scrollTo(0);   // top of the chapter: the line starts on verse 1
+scrollTo(60);  // the line slides down faster than the page: verse 2
+scrollTo(300); // the line reaches mid-screen: verse 3
+assert.deepEqual(calls, ['select 1', 'select 2', 'select 3']);
+
+calls.length = 0;
+on.click({ target: tapOn('1'), clientY: 300 });
+scrollTo(60);  // the picked verse is still on screen: it stays lit
+assert.deepEqual(calls, ['select 1']);
+scrollTo(400); // scrolled out of view: following resumes
+assert.deepEqual(calls, ['select 1', 'select 3']);
+assert.equal(__picked(), false);
+
+calls.length = 0;
+on.click({ target: tapOn('2'), clientY: 300 });
+on.click({ target: tapOn(null), clientY: 700 }); // on a phone an empty tap lets go of the pick instead of stepping
+assert.deepEqual(calls, ['select 2', 'select 2']);
+assert.equal(__picked(), false);
+globalThis.matchMedia = () => ({ matches: false });
 
 // ── Browser sign-in ──────────────────────────────────────────────────────────
 const { createHash } = await import('node:crypto');

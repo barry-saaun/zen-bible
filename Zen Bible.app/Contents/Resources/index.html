@@ -954,6 +954,12 @@ addEventListener('click', e => {
 
   const el = e.target.closest('.yv-v[v]');
 
+  if (!el && following()) {
+    picked = false; // on phones scrolling moves the focus; an empty tap only lets go of a pick
+    anchor = null;
+    return focusVerse('none');
+  }
+
   if (!el) {
     return step(e.clientY > innerHeight / 2 ? 1 : -1);
   }
@@ -1091,6 +1097,51 @@ addEventListener('touchcancel', () => {
   ranging = false;
   twoAt = 0;
 });
+
+// Phones: the verse under a reading line lights up as you scroll, no tapping needed. The line sits mid-screen,
+// but at the top of a chapter it starts on the first verse and slides down as you scroll, so those verses get their turn.
+const following = () => matchMedia('(max-width: 600px)').matches;
+let followQueued = false;
+
+function follow() {
+  followQueued = false;
+
+  if (!following() || !reading() || !verses.length) {
+    return;
+  }
+
+  if (picked || anchor !== null) {
+    const r = spans(verses[idx])[0]?.getBoundingClientRect();
+
+    if (r && r.bottom > 0 && r.top < innerHeight) {
+      return; // a picked selection stays lit until it scrolls out of view
+    }
+
+    picked = false;
+    anchor = null;
+  }
+
+  const firstTop = spans(verses[0])[0]?.getBoundingClientRect().top ?? 0;
+  const line = Math.min(innerHeight / 2, firstTop + 2 * scrollY + 10);
+  const box = $('main').getBoundingClientRect();
+
+  // Sample a few points along the line: it can fall between words, lines or short poetry lines.
+  const hit = [0, -8, 8].flatMap(dy => [0.15, 0.4].map(fx => document.elementFromPoint(box.left + box.width * fx, line + dy)))
+    .map(e => e?.closest('.yv-v[v]')).find(Boolean);
+  const i = verses.indexOf(hit?.getAttribute('v'));
+
+  if (i >= 0 && i !== idx) {
+    idx = i;
+    focusVerse('none');
+  }
+}
+
+addEventListener('scroll', () => {
+  if (!followQueued) {
+    followQueued = true;
+    requestAnimationFrame(follow);
+  }
+}, { passive: true });
 
 // Shift-click extends the verse selection, not the browser's text selection.
 $('main').onmousedown = e => {
