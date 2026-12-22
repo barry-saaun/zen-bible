@@ -4,6 +4,7 @@
   <key>CFBundleExecutable</key><string>ZenBible</string>
   <key>CFBundleIdentifier</key><string>dev.local.zenbible</string>
   <key>CFBundleName</key><string>Zen Bible</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>LSMinimumSystemVersion</key><string>13.3</string>

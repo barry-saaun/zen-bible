@@ -9,7 +9,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -swift-version 5 main.swift -o "$APP/Contents/MacOS/ZenBible"
-cp index.html bible-html.js "$APP/Contents/Resources/"
+cp index.html bible-html.js AppIcon.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -18,6 +18,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key><string>ZenBible</string>
   <key>CFBundleIdentifier</key><string>dev.local.zenbible</string>
   <key>CFBundleName</key><string>Zen Bible</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>LSMinimumSystemVersion</key><string>13.3</string>

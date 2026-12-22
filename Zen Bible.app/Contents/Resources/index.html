@@ -138,22 +138,50 @@ const pid = v => `${pos.b}.${pos.c}.${v}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const spans = v => document.querySelectorAll(`main .yv-v[v="${CSS.escape(v)}"]`);
 
-let verses = [], idx = 0, seq = 0, sheetOpen = false, anchor = null, selectedAt = 0;
+let verses = [];
+let idx = 0;
+let seq = 0;
+let sheetOpen = false;
+let anchor = null;
+let selectedAt = 0;
+
 const cache = new Map();
 const textCache = new Map();
 let hlQueue = Promise.resolve();
-let notesPage = null, notesLoading = false, libGen = 0; // notesPage: '' = first page, null = no more pages
-if (S.focus === false) document.body.classList.remove('focus');
+let notesPage = null; // '' = first page, null = no more pages
+let notesLoading = false;
+let libGen = 0;
+
+if (S.focus === false) {
+  document.body.classList.remove('focus');
+}
 
 // ── API ──────────────────────────────────────────────────────────────────────
 async function api(method, path, { body, form, auth } = {}) {
   const headers = { 'X-YVP-App-Key': S.appKey };
-  if (auth) headers.Authorization = 'Bearer ' + await token();
-  if (body) headers['Content-Type'] = 'application/json';
-  if (form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
-  const r = await send({ method, url: API + path, headers,
-                         body: form ? new URLSearchParams(form).toString() : body ? JSON.stringify(body) : null });
-  if (r.status === 401 && auth) { delete S.tok; save(); }
+
+  if (auth) {
+    headers.Authorization = 'Bearer ' + await token();
+  }
+
+  if (body) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (form) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  }
+
+  const r = await send({
+    method,
+    url: API + path,
+    headers,
+    body: form ? new URLSearchParams(form).toString() : body ? JSON.stringify(body) : null,
+  });
+  if (r.status === 401 && auth) {
+    delete S.tok;
+    save();
+  }
 
   // A rate-limited or rejected app key can't be fixed by retrying: ask for another one.
   if (r.status === 429) {
@@ -162,7 +190,10 @@ async function api(method, path, { body, form, auth } = {}) {
     setup('YouVersion rejected this app key. Paste a valid one.');
   }
 
-  if (r.status >= 400) throw new Error(`${r.status} ${r.body.slice(0, 160)}`);
+  if (r.status >= 400) {
+    throw new Error(`${r.status} ${r.body.slice(0, 160)}`);
+  }
+
   return r.status === 204 || !r.body ? null : JSON.parse(r.body);
 }
 
@@ -173,7 +204,6 @@ async function send(req) {
   }
 
   const r = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body });
-
   return { status: r.status, body: await r.text() };
 }
 
@@ -212,9 +242,12 @@ async function token() {
 
 // ── Reading ──────────────────────────────────────────────────────────────────
 async function load(b, c, want = 'first') {
-  const my = ++seq, key = `${b}.${c}`;
+  const my = ++seq;
+  const key = `${b}.${c}`;
+
   Object.assign(pos, { b, c });
   $('#ref button').textContent = `${book(b)[1]} ${c} · NIV`;
+
   try {
     if (!cache.has(key)) {
       const r = await api('GET', `/v1/bibles/${BIBLE}/passages/${key}?format=html&include_headings=true&include_notes=false`);
@@ -223,15 +256,21 @@ async function load(b, c, want = 'first') {
   } catch (e) {
     return toast(e.message.startsWith('403') ? 'This app key has no NIV licence yet. Accept it in the YouVersion Platform portal.' : e.message);
   }
-  if (my !== seq) return; // a newer chapter was requested meanwhile
+
+  if (my !== seq) {
+    return; // a newer chapter was requested meanwhile
+  }
+
   $('main').innerHTML = cache.get(key);
   verses = [...new Set([...document.querySelectorAll('main .yv-v[v]')].map(e => e.getAttribute('v')))];
+
   anchor = null;
   picked = false;
   idx = want === 'last' ? verses.length - 1 : Math.max(0, verses.indexOf(want));
+
   scrollTo(0, 0);
   focusVerse('auto');
-  loadHighlights();
+  void loadHighlights();
 }
 
 // scroll: how to bring the verse to mid-screen ('smooth', or 'auto' to jump), or 'none' to leave the page where it is.
@@ -296,27 +335,38 @@ function step(d, extend = false) {
     idx = n;
     return focusVerse();
   }
+
   chapter(d, d < 0 ? 'last' : 'first');
 }
 
 function chapter(d, want = 'first') {
   const [b, c] = moveChapter(pos.b, pos.c, d);
-  load(b, c, want);
+  void load(b, c, want);
 }
 
 // Next/previous chapter, crossing book boundaries (and wrapping Revelation ↔ Genesis).
 function moveChapter(b, c, d) {
   let i = BOOKS.findIndex(x => x[0] === b);
   c += d;
-  if (c < 1) { i = (i + BOOKS.length - 1) % BOOKS.length; c = BOOKS[i][3]; }
-  else if (c > BOOKS[i][3]) { i = (i + 1) % BOOKS.length; c = 1; }
+
+  if (c < 1) {
+    i = (i + BOOKS.length - 1) % BOOKS.length;
+    c = BOOKS[i][3];
+  } else if (c > BOOKS[i][3]) {
+    i = (i + 1) % BOOKS.length;
+    c = 1;
+  }
   return [BOOKS[i][0], c];
 }
 
 // "John 3:16", "ps 23", "1 cor 13.4", "song" -> [usfm, chapter, verse or "first"]
 function parseRef(s) {
   const m = s.trim().match(/^(\d?\s*[a-z][a-z ]*?)\s*(\d+)?(?:\s*[:.]\s*(\d+))?$/i);
-  if (!m) return null;
+
+  if (!m) {
+    return null;
+  }
+
   const q = m[1].replace(/\s+/g, '').toLowerCase();
   const b = BOOKS.find(x => x[2].toLowerCase() === q) || BOOKS.find(x => x[1].replace(/\s+/g, '').toLowerCase().startsWith(q));
   return b ? [b[0], Math.min(+m[2] || 1, b[3]), m[3] || 'first'] : null;
@@ -325,15 +375,29 @@ function parseRef(s) {
 // ── Highlights & notes (need sign-in) ────────────────────────────────────────
 async function loadHighlights() {
   const key = `${pos.b}.${pos.c}`;
-  if (!S.tok) return; // reading never forces a sign-in
+
+  if (!S.tok) {
+    return; // reading never forces a sign-in
+  }
+
   try {
     const r = await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=${key}`, { auth: true });
-    if (key !== `${pos.b}.${pos.c}`) return;
-    for (const h of r?.data || []) {
-      spans(String(h.passage_id).split('.')[2] ?? '').forEach(e => { e.classList.add('hl'); e.style.setProperty('--c', '#' + h.color); });
+
+    if (key !== `${pos.b}.${pos.c}`) {
+      return;
     }
+
+    for (const h of r?.data || []) {
+      spans(String(h.passage_id).split('.')[2] ?? '').forEach(e => {
+        e.classList.add('hl');
+        e.style.setProperty('--c', '#' + h.color);
+      });
+    }
+
     syncBar();
-  } catch (e) { toast(e.message); }
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 // Optimistic: the highlight changes at once; the request follows, and only an error puts it back.
@@ -347,7 +411,10 @@ function toggleHighlight() {
   const on = allHighlighted(els);
   const before = els.map(e => [e.classList.contains('hl'), e.style.getPropertyValue('--c')]);
 
-  els.forEach(e => { e.classList.toggle('hl', !on); e.style.setProperty('--c', '#' + COLOR); });
+  els.forEach(e => {
+    e.classList.toggle('hl', !on);
+    e.style.setProperty('--c', '#' + COLOR);
+  });
   syncBar();
 
   const send = () => on
@@ -362,6 +429,7 @@ function toggleHighlight() {
       el.classList.toggle('hl', wasOn);
       el.style.setProperty('--c', color);
     });
+
     syncBar();
     toast(`Highlight not saved: ${e.message}`);
   });
@@ -373,41 +441,65 @@ async function openNote() {
   }
 
   const passage = selectionPid();
+
   sheet(`<b>${selectionLabel()}</b><div id="notes" class="dim"></div>
          <textarea id="nt" placeholder="Write a note… (⌘↵ save, esc close)"></textarea>`);
   $('#nt').focus();
   $('#nt').onkeydown = async e => {
     const content = e.target.value.trim();
-    if (!(e.key === 'Enter' && e.metaKey && content)) return;
+
+    if (!(e.key === 'Enter' && e.metaKey && content)) {
+      return;
+    }
+
     try {
       await api('POST', '/v1/notes', { auth: true, body: { request_id: uuid(), content, status: 'private', passage: { bible_id: BIBLE, passage_id: passage } } });
       closeSheet();
       toast('Note saved');
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      toast(err.message);
+    }
   };
+
   try {
     const r = await api('GET', `/v1/notes?bible_id=${BIBLE}&passage_id=${passage}`, { auth: true });
+
     for (const n of r?.data || []) {
       const p = document.createElement('div');
       p.className = 'note';
       p.textContent = n.content; // user text: never innerHTML
       $('#notes')?.append(p);
     }
-  } catch (e) { toast(e.message); }
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 // ── Sheets ───────────────────────────────────────────────────────────────────
-function sheet(html) { $('#sheet').innerHTML = html; $('#sheet').hidden = false; sheetOpen = true; }
-function closeSheet() { $('#sheet').hidden = true; sheetOpen = false; }
+function sheet(html) {
+  $('#sheet').innerHTML = html;
+  $('#sheet').hidden = false;
+  sheetOpen = true;
+}
+
+function closeSheet() {
+  $('#sheet').hidden = true;
+  sheetOpen = false;
+}
 
 // One box: type a book to filter, "John 3:16" + ↵ to jump, anything else + ↵ to search the NIV text.
 function search() {
   sheet('<input id="go" placeholder="Book, John 3:16, or words to search, then ↵"><div class="list" id="list"></div>');
+
   const input = $('#go');
   input.focus();
+
   input.oninput = () => showBooks(input.value);
   input.onkeydown = e => {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter') {
+      return;
+    }
+
     const q = input.value.trim();
     const r = /\d/.test(q) && parseRef(q);
     const only = typedBook(splitQuery(q)[0]);
@@ -426,6 +518,7 @@ function search() {
       void searchVerses(q);
     }
   };
+
   showBooks('');
 }
 
@@ -461,6 +554,7 @@ function showBooks(q) {
 
   const grid = bs => `<div class="books">${bs.map(b => `<button data-b="${b[0]}">${b[1]}</button>`).join('')}</div>`;
   const hits = matchBooks(name);
+
   $('#list').innerHTML = !name ? `<h4>Old Testament</h4>${grid(BOOKS.slice(0, 39))}<h4>New Testament</h4>${grid(BOOKS.slice(39))}`
     : hits.length ? grid(hits) : `<div class="dim">↵ to search the NIV for “${esc(q.trim())}”</div>`;
 }
@@ -469,37 +563,56 @@ function showBooks(q) {
 function showChapters(b, mark = 0) {
   const nums = Array.from({ length: b[3] }, (_, i) =>
     `<button data-b="${b[0]}" data-c="${i + 1}"${i + 1 === mark ? ' class="sel"' : ''}>${i + 1}</button>`).join('');
+
   $('#list').innerHTML = `<h4><button data-back="1">‹ Books</button> ${b[1]}</h4><div class="grid">${nums}</div>`;
 }
 
 async function searchVerses(q) {
   $('#list').innerHTML = '<div class="dim">Searching…</div>';
+
   try {
     const r = await api('GET', `/v1/search-verses?bible_id=${BIBLE}&page_size=15&query=${encodeURIComponent(q)}`);
     const refs = (r?.verses || []).map(v => v.reference);
+
     if (!refs.length) {
       $('#list').innerHTML = `<div class="dim">Nothing found${r?.did_you_mean ? `. Did you mean “${esc(r.did_you_mean)}”?` : '.'}</div>`;
       return;
     }
-    // Search returns references only; fetch each verse's text.
+
+    // Search returns references only; fetch each verse's text. One that fails just shows no text.
     const texts = await Promise.all(refs.map(ref => api('GET', `/v1/bibles/${BIBLE}/passages/${ref}?format=text`).then(p => p.content, () => '')));
-    if ($('#go')?.value.trim() !== q) return; // query changed meanwhile
+
+    if ($('#go')?.value.trim() !== q) {
+      return; // query changed meanwhile
+    }
+
     $('#list').innerHTML = refs.map((ref, i) => {
       const [b, c, v = ''] = ref.split('.');
       return `<button class="hit" data-b="${esc(b)}" data-c="${esc(c)}" data-v="${esc(v.split('-')[0])}"><b>${esc(book(b)?.[1] ?? b)} ${esc(c)}${v ? ':' + esc(v) : ''}</b><span>${esc(texts[i])}</span></button>`;
     }).join('');
-  } catch (e) { $('#list').textContent = e.message; }
+  } catch (e) {
+    $('#list').textContent = e.message;
+  }
 }
 
 $('#sheet').onclick = e => {
   const t = e.target.closest('button');
-  if (!t) return;
+
+  if (!t) {
+    return;
+  }
+
   if (t.dataset.back) {
     $('#go').value = ''; // otherwise the typed book would bring its chapters straight back
     $('#go').focus();
     return showBooks('');
   }
-  if (t.dataset.c) { closeSheet(); return load(t.dataset.b, +t.dataset.c, t.dataset.v || 'first'); }
+
+  if (t.dataset.c) {
+    closeSheet();
+    return load(t.dataset.b, +t.dataset.c, t.dataset.v || 'first');
+  }
+
   if (t.dataset.b) {
     const b = book(t.dataset.b);
 
@@ -507,6 +620,7 @@ $('#sheet').onclick = e => {
       closeSheet(); // one-chapter books (Jude, Obadiah…) open directly
       return load(b[0], 1);
     }
+
     showChapters(b);
   }
 };
@@ -573,31 +687,51 @@ function setup(reason = 'From the YouVersion Platform portal. Stored on this dev
   sheet(`<b>YouVersion app key</b><div class="dim"></div>
          <input id="key" placeholder="Paste app key, then ↵">`);
   $('#sheet .dim').textContent = reason;
+
   $('#key').value = S.appKey || '';
   $('#key').focus();
   $('#key').onkeydown = e => {
     const k = e.target.value.trim();
-    if (e.key !== 'Enter' || !k) return;
-    if (k !== S.appKey) { S.appKey = k; delete S.tok; cache.clear(); textCache.clear(); save(); } // the old sign-in belongs to the old key
+
+    if (e.key !== 'Enter' || !k) {
+      return;
+    }
+
+    if (k !== S.appKey) {
+      S.appKey = k;
+      delete S.tok; // the old sign-in belongs to the old key
+      cache.clear();
+      textCache.clear();
+      save();
+    }
+
     closeSheet();
-    load(pos.b, pos.c, pos.v);
+    void load(pos.b, pos.c, pos.v);
   };
 }
 
 function help() {
-  const rows = [['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
+  const rows = [
+    ['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
     ['↓ j space', 'next verse'], ['↑ k', 'previous verse'],
     ['swipe', 'left / right: next / previous chapter'], ['tap', 'a verse selects it; empty space below / above: next / previous verse'],
     ['hold, drag', 'select several verses (touch)'], ['2-finger tap', 'search (touch)'],
-    ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'], ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'], ['L', 'library: all your notes'], ['f', 'toggle focus dimming'], [';', 'show / hide the control bar'],
-    [',', 'app key'], ['esc', 'close']];
+    ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'],
+    ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'],
+    ['L', 'library: all your notes'], ['f', 'toggle focus dimming'],
+    [';', 'show / hide the control bar'],
+    [',', 'app key'], ['esc', 'close'],
+  ];
+
   sheet(rows.map(([k, d]) => `<div><kbd>${k}</kbd> ${d}</div>`).join(''));
 }
 
 let tt;
+
 function toast(m) {
   $('#msg').textContent = m;
   $('#msg').classList.add('show');
+
   clearTimeout(tt);
   tt = setTimeout(() => $('#msg').classList.remove('show'), 5000);
 }
@@ -630,6 +764,7 @@ async function moreNotes() {
 
   const gen = libGen;
   const query = `page_size=25${notesPage ? '&page_token=' + encodeURIComponent(notesPage) : ''}`;
+
   notesLoading = true;
   $('#libMore').textContent = 'Loading…';
 
@@ -645,6 +780,7 @@ async function moreNotes() {
       note: [n.title, n.content].filter(Boolean).join('\n'),
       date: n.created_dt,
     })));
+
     notesPage = r?.next_page_token || null;
   } catch (e) {
     if (gen === libGen) {
@@ -655,6 +791,7 @@ async function moreNotes() {
   }
 
   notesLoading = false;
+
   const shown = $('#libList').children.length;
   $('#libMore').textContent = notesPage ? ''
     : shown ? `That’s all: ${shown} note${shown === 1 ? '' : 's'}.`
@@ -682,6 +819,7 @@ function refLabel(p) {
 // Runs fn over items, at most n at a time.
 async function pool(items, n, fn) {
   const queue = [...items];
+
   const worker = async () => {
     while (queue.length) {
       await fn(queue.shift());
@@ -696,6 +834,7 @@ function passageText(p) {
     // A missing snippet shouldn't break the list, so a failed fetch just shows no text.
     textCache.set(p, api('GET', `/v1/bibles/${BIBLE}/passages/${p}?format=text`).then(r => r.content, () => ''));
   }
+
   return textCache.get(p);
 }
 
@@ -710,6 +849,7 @@ function appendItems(items) {
     el.innerHTML = '<b></b><div class="verse"></div><div class="note"></div>';
 
     const when = it.date ? ' · ' + new Date(it.date).toLocaleDateString() : '';
+
     el.querySelector('b').textContent = (it.pid ? refLabel(it.pid) : 'No passage') + when;
     el.querySelector('.note').textContent = it.note ?? ''; // user text: never innerHTML
     $('#libList').append(el);
@@ -765,7 +905,10 @@ addEventListener('keydown', e => {
     return focusVerse();
   }
 
-  if (sheetOpen || libOpen() || e.metaKey || e.ctrlKey || e.altKey || !S.appKey) return;
+  if (sheetOpen || libOpen() || e.metaKey || e.ctrlKey || e.altKey || !S.appKey) {
+    return;
+  }
+
   const act = {
     ArrowRight: () => chapter(1), l: () => chapter(1), ']': () => chapter(1),
     ArrowLeft: () => chapter(-1), h: () => chapter(-1), '[': () => chapter(-1),
@@ -773,9 +916,16 @@ addEventListener('keydown', e => {
     ArrowUp: () => step(-1, e.shiftKey), k: () => step(-1), K: () => step(-1, true),
     g: search, '/': search, m: toggleHighlight, n: openNote, L: () => library(), ',': setup, '?': help,
     ';': () => $('#bar').classList.toggle('show'), // the control bar stays hidden until asked for
-    f: () => { S.focus = document.body.classList.toggle('focus'); save(); },
+    f: () => {
+      S.focus = document.body.classList.toggle('focus');
+      save();
+    },
   }[e.key];
-  if (!act) return;
+
+  if (!act) {
+    return;
+  }
+
   e.preventDefault();
   act();
 });
@@ -817,6 +967,7 @@ let swipeFrom = null;
 addEventListener('pointerdown', e => {
   swipeFrom = e.pointerType === 'mouse' ? null : [e.clientX, e.clientY];
 });
+
 addEventListener('pointerup', e => {
   if (!swipeFrom || !reading()) {
     return;
@@ -831,10 +982,12 @@ addEventListener('pointerup', e => {
     chapter(dx < 0 ? 1 : -1);
   }
 });
+
 addEventListener('pointercancel', () => { swipeFrom = null; });
 
 // Two-finger swipe on a trackpad: one chapter per gesture, however long its momentum runs.
-let wheelX = 0, wheelEnd = 0;
+let wheelX = 0;
+let wheelEnd = 0;
 
 addEventListener('wheel', e => {
   if (!reading() || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) {
@@ -858,7 +1011,10 @@ addEventListener('wheel', e => {
 
 // Touch: hold a verse, then drag across others to select them; the page holds still meanwhile.
 // Two fingers tapped together open search.
-let hold = 0, ranging = false, touchFrom = null, twoAt = 0;
+let hold = 0;
+let ranging = false;
+let touchFrom = null;
+let twoAt = 0;
 
 addEventListener('touchstart', e => {
   const t = e.touches;
@@ -882,6 +1038,7 @@ addEventListener('touchstart', e => {
     focusVerse('none');
   }, 350);
 });
+
 addEventListener('touchmove', e => {
   const t = e.touches[0];
 
@@ -894,6 +1051,7 @@ addEventListener('touchmove', e => {
       clearTimeout(hold); // moving before the hold is a scroll, swipe or pinch
       twoAt = 0;
     }
+
     return;
   }
 
@@ -907,6 +1065,7 @@ addEventListener('touchmove', e => {
     focusVerse('none');
   }
 }, { passive: false });
+
 addEventListener('touchend', e => {
   clearTimeout(hold);
 
@@ -921,6 +1080,7 @@ addEventListener('touchend', e => {
     search();
   }
 });
+
 addEventListener('touchcancel', () => {
   clearTimeout(hold);
   ranging = false;
@@ -957,9 +1117,11 @@ $('main').onmouseup = () => {
 };
 
 $('#ref').onclick = search;
+
 const actions = { prev: () => chapter(-1), next: () => chapter(1), search, hl: toggleHighlight, note: openNote, library: () => library() };
 
 $('#bar').onclick = e => actions[e.target.closest('button')?.dataset.a]?.();
+
 $('#pill').onclick = e => {
   const a = e.target.closest('button')?.dataset.a;
 
@@ -971,8 +1133,10 @@ $('#pill').onclick = e => {
     picked = false; // a note or the library covers the page; highlighting keeps the pill to undo it
     syncPill();
   }
+
   actions[a]();
 };
+
 // Clicking a control must not steal focus, or the next space/arrow key would hit the button instead of the reader.
 $('#bar').onmousedown = $('#pill').onmousedown = $('#ref').onmousedown = e => e.preventDefault();
 
@@ -982,14 +1146,14 @@ function start() {
     return setup();
   }
 
-  load(pos.b, pos.c, pos.v);
+  void load(pos.b, pos.c, pos.v);
   toast(matchMedia('(pointer: coarse)').matches ? 'Tap a verse · swipe for chapters' : '? for keys');
 }
 
 if (inApp()) {
   start();
 } else {
-  finishWebLogin().then(leaving => leaving || start(), e => {
+  void finishWebLogin().then(leaving => leaving || start(), e => {
     start();
     toast('Sign-in failed: ' + e.message);
   });

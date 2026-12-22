@@ -1,0 +1,7 @@
+<!-- The Mac app icon: icon.svg on macOS's rounded square (824 of 1024, Apple's icon grid). macOS doesn't round icons itself.
+     Regenerate AppIcon.icns: for s in 16 32 128 256 512; do rsvg-convert -w $s icon-mac.svg -o AppIcon.iconset/icon_${s}x${s}.png;
+     rsvg-convert -w $((s*2)) icon-mac.svg -o AppIcon.iconset/icon_${s}x${s}@2x.png; done; iconutil -c icns AppIcon.iconset -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <clipPath id="square"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  <image href="icon.svg" xlink:href="icon.svg" x="100" y="100" width="824" height="824" clip-path="url(#square)"/>
+</svg>

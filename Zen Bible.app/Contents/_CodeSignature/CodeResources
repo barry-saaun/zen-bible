@@ -4,17 +4,28 @@
 <dict>
 	<key>files</key>
 	<dict>
+		<key>Resources/AppIcon.icns</key>
+		<data>
+		9ttU/lFoB6xErCMeyAd1wu9EqeQ=
+		</data>
 		<key>Resources/bible-html.js</key>
 		<data>
 		JHZRSE8Mt0jCy6TOI64DSOusj3M=
 		</data>
 		<key>Resources/index.html</key>
 		<data>
-		wrthFelFDt4Hqy+IjNU44pIX464=
+		kxSFR5nNlhZpKzLiu6j/NIjSOyY=
 		</data>
 	</dict>
 	<key>files2</key>
 	<dict>
+		<key>Resources/AppIcon.icns</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			oLWtiao8vM/RV6NDri3zc+Vkx8QcGVCVdPFDAGFun+o=
+			</data>
+		</dict>
 		<key>Resources/bible-html.js</key>
 		<dict>
 			<key>hash2</key>
@@ -26,7 +37,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			1JKKy0gKDkY8Etcjmb5X7RBeEXnXuomh4un7FMl4pDg=
+			Ho+RxkQNvngDqpxRGO/jy1QgMlweR2XDywfCci3ziUI=
 			</data>
 		</dict>
 	</dict>
