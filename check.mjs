@@ -261,30 +261,31 @@ on.touchend({ touches: [] });
 assert.deepEqual(calls, ['search'], 'a two-finger tap opens search, a pinch does not');
 
 // ── Touch screens: the focus follows scrolling ───────────────────────────────
-// Verse 1 starts 300px down the page; verses 2 and 3 begin at 350px and 450px. The screen is 800px tall.
-const docVerse = y => (y < 350 ? '1' : y < 450 ? '2' : '3');
+// Verse 1 starts 100px down the page; verses 2 and 3 begin at 150px and 250px, and the text ends at 600px.
+// The screen is 800px tall, so the line rests at 267px; at mid-screen it would miss the text.
+const docVerse = y => (y < 150 ? '1' : y < 250 ? '2' : y < 600 ? '3' : null);
 const scrollTo = y => { globalThis.scrollY = y; on.scroll(); };
 
 globalThis.matchMedia = q => ({ matches: q === '(pointer: coarse)' }); // a phone or an iPad, at any width
 globalThis.CSS = { escape: String };
 globalThis.requestAnimationFrame = f => f();
 document.elementFromPoint = (x, y) => tapOn(docVerse(y + scrollY));
-document.querySelectorAll = sel => (sel.startsWith('main .yv-v') ? [{ getBoundingClientRect: () => ({ top: 300 - scrollY, bottom: 330 - scrollY }) }] : []);
+document.querySelectorAll = sel => (sel.startsWith('main .yv-v') ? [{ getBoundingClientRect: () => ({ top: 100 - scrollY, bottom: 130 - scrollY }) }] : []);
 document.querySelector = sel => ({ ...realQS(), hidden: true, getBoundingClientRect: () => ({ left: 0, width: 390 }) });
 
 globalThis.scrollY = 0;
 on.keydown({ key: 'Escape', preventDefault() {} });
 calls.length = 0;
 scrollTo(0);   // top of the chapter: the line starts on verse 1
-scrollTo(60);  // the line slides down faster than the page: verse 2
-scrollTo(300); // the line reaches mid-screen: verse 3
+scrollTo(30);  // the line slides down faster than the page: verse 2
+scrollTo(300); // the line rests a third of the way down: verse 3
 assert.deepEqual(calls, ['select 1', 'select 2', 'select 3']);
 
 calls.length = 0;
 on.click({ target: tapOn('1'), clientY: 300 });
 scrollTo(60);  // the picked verse is still on screen: it stays lit
 assert.deepEqual(calls, ['select 1']);
-scrollTo(400); // scrolled out of view: following resumes
+scrollTo(320); // scrolled out of view: following resumes
 assert.deepEqual(calls, ['select 1', 'select 3']);
 assert.equal(__picked(), false);
 

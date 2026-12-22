@@ -720,7 +720,7 @@ function help() {
     ['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
     ['↓ j space', 'next verse'], ['↑ k', 'previous verse'],
     ['swipe', 'left / right: next / previous chapter'], ['click', 'a verse selects it; empty space below / above: next / previous verse'],
-    ['scroll', 'touch screens: the verse mid-screen lights up; tap a verse to pick it, empty space to let go'],
+    ['scroll', 'touch screens: the verse a third of the way down lights up; tap a verse to pick it, empty space to let go'],
     ['hold, drag', 'select several verses (touch)'], ['2-finger tap', 'search (touch)'],
     ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'],
     ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'],
@@ -1099,8 +1099,9 @@ addEventListener('touchcancel', () => {
   twoAt = 0;
 });
 
-// Touch screens (phones and iPads): the verse under a reading line lights up as you scroll, no tapping needed. The line sits
-// mid-screen, but at the top of a chapter it starts on the first verse and slides down as you scroll, so those verses get their turn.
+// Touch screens (phones and iPads): the verse under a reading line lights up as you scroll, no tapping needed. The line sits a third
+// of the way down, where the eye rests. At the top of a chapter it starts on the first verse and slides down as you scroll, so those
+// verses get their turn.
 const following = () => matchMedia('(pointer: coarse)').matches;
 let followQueued = false;
 
@@ -1123,7 +1124,7 @@ function follow() {
   }
 
   const firstTop = spans(verses[0])[0]?.getBoundingClientRect().top ?? 0;
-  const line = Math.min(innerHeight / 2, firstTop + 2 * scrollY + 10);
+  const line = Math.min(innerHeight / 3, firstTop + 2 * scrollY + 10);
   const box = $('main').getBoundingClientRect();
 
   // Sample a few points along the line: it can fall between words, lines or short poetry lines.
