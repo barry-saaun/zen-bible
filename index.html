@@ -32,6 +32,11 @@
          color: var(--dim); background: linear-gradient(var(--bg) 55%, transparent); pointer-events: none; }
 
   main { max-width: 33em; margin: 0 auto; padding: 22vh 32px 50vh; }
+  /* Phones: YouVersion-like reading size (about 18px text, 31px lines), slimmer margins, less empty space at the top. */
+  @media (max-width: 600px) {
+    body { font-size: 18px; line-height: 1.7; }
+    main { padding: calc(12vh + env(safe-area-inset-top)) 22px 50vh; }
+  }
   main .yv-v { transition: color .3s, background-color .3s; cursor: default;
                -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   body.focus main { color: var(--dim); }
