@@ -260,12 +260,12 @@ on.touchend({ touches: [] });
 
 assert.deepEqual(calls, ['search'], 'a two-finger tap opens search, a pinch does not');
 
-// ── Phones: the focus follows scrolling ──────────────────────────────────────
+// ── Touch screens: the focus follows scrolling ───────────────────────────────
 // Verse 1 starts 300px down the page; verses 2 and 3 begin at 350px and 450px. The screen is 800px tall.
 const docVerse = y => (y < 350 ? '1' : y < 450 ? '2' : '3');
 const scrollTo = y => { globalThis.scrollY = y; on.scroll(); };
 
-globalThis.matchMedia = () => ({ matches: true });
+globalThis.matchMedia = q => ({ matches: q === '(pointer: coarse)' }); // a phone or an iPad, at any width
 globalThis.CSS = { escape: String };
 globalThis.requestAnimationFrame = f => f();
 document.elementFromPoint = (x, y) => tapOn(docVerse(y + scrollY));

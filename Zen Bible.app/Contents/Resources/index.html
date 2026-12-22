@@ -719,7 +719,8 @@ function help() {
   const rows = [
     ['→ l', 'next chapter (into the next book)'], ['← h', 'previous chapter (into the previous book)'],
     ['↓ j space', 'next verse'], ['↑ k', 'previous verse'],
-    ['swipe', 'left / right: next / previous chapter'], ['tap', 'a verse selects it; empty space below / above: next / previous verse'],
+    ['swipe', 'left / right: next / previous chapter'], ['click', 'a verse selects it; empty space below / above: next / previous verse'],
+    ['scroll', 'touch screens: the verse mid-screen lights up; tap a verse to pick it, empty space to let go'],
     ['hold, drag', 'select several verses (touch)'], ['2-finger tap', 'search (touch)'],
     ['g /', 'search books, references, words'], ['m', 'highlight / un-highlight the selection'],
     ['⇧↓ ⇧↑ J K', 'select several verses (or shift-click, or drag)'], ['n', 'note on the selection'],
@@ -955,7 +956,7 @@ addEventListener('click', e => {
   const el = e.target.closest('.yv-v[v]');
 
   if (!el && following()) {
-    picked = false; // on phones scrolling moves the focus; an empty tap only lets go of a pick
+    picked = false; // on touch screens scrolling moves the focus; an empty tap only lets go of a pick
     anchor = null;
     return focusVerse('none');
   }
@@ -1098,9 +1099,9 @@ addEventListener('touchcancel', () => {
   twoAt = 0;
 });
 
-// Phones: the verse under a reading line lights up as you scroll, no tapping needed. The line sits mid-screen,
-// but at the top of a chapter it starts on the first verse and slides down as you scroll, so those verses get their turn.
-const following = () => matchMedia('(max-width: 600px)').matches;
+// Touch screens (phones and iPads): the verse under a reading line lights up as you scroll, no tapping needed. The line sits
+// mid-screen, but at the top of a chapter it starts on the first verse and slides down as you scroll, so those verses get their turn.
+const following = () => matchMedia('(pointer: coarse)').matches;
 let followQueued = false;
 
 function follow() {
@@ -1203,7 +1204,7 @@ function start() {
   }
 
   void load(pos.b, pos.c, pos.v);
-  toast(matchMedia('(pointer: coarse)').matches ? 'Tap a verse · swipe for chapters' : '? for keys');
+  toast(matchMedia('(pointer: coarse)').matches ? 'Scroll to read · swipe for chapters' : '? for keys');
 }
 
 if (inApp()) {
