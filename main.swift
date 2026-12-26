@@ -104,6 +104,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             r.setValue(v, forHTTPHeaderField: k)
         }
 
+        if r.value(forHTTPHeaderField: "Authorization") != nil {
+            r.cachePolicy = .reloadIgnoringLocalCacheData // account data changes elsewhere: never reuse an old reply
+        }
+
         URLSession.shared.dataTask(with: r) { data, res, err in
             DispatchQueue.main.async {
                 if let err {

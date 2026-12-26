@@ -117,6 +117,89 @@ for (const fail of [false, true]) {
   assert.equal(after, !fail, fail ? 'rolled back after an error' : 'kept after success');
 }
 
+// ── Highlights follow YouVersion ─────────────────────────────────────────────
+{
+  const marks = { 1: fakeSpan(), 2: fakeSpan(), '4-5': fakeSpan() };
+  const lit = () => Object.keys(marks).filter(v => marks[v].classList.contains('hl'));
+  const reply = (...hs) => ({ status: 200, body: JSON.stringify({ data: hs.map(([v, color]) => ({ passage_id: 'JHN.3.' + v, color })) }) });
+  const sent = [];
+  let answer;
+
+  globalThis.__marks = marks;
+  globalThis.__native = m => { sent.push(m.method); return answer(m); };
+
+  const page = run(`
+    window.webkit = { messageHandlers: { native: { postMessage: async m => globalThis.__native(m) } } };
+    verses = ['1', '2', '4-5']; idx = 0; pos.b = 'JHN'; pos.c = 3; shown = 'JHN.3';
+    S.appKey = 'k'; S.tok = { access: 't', refresh: 'r', exp: Date.now() + 1e6 };
+    spans = v => [globalThis.__marks[v]];
+    syncBar = () => {};
+    toast = m => { throw new Error('unexpected toast: ' + m); };
+    setup = () => { throw new Error('unexpected sheet'); };
+    return { loadHighlights, toggleHighlight, S, turnTo: k => { shown = k; }, queue: () => hlQueue };`, stubbable);
+
+  answer = () => reply(['1', 'aaaaaa'], ['5', 'bbbbbb']);
+  await page.loadHighlights(true);
+  assert.deepEqual(lit(), ['1', '4-5'], 'highlights made elsewhere appear, merged verses included');
+
+  answer = () => reply(['1', 'cccccc']);
+  await page.loadHighlights(true);
+  assert.deepEqual(lit(), ['1'], 'highlights removed elsewhere go away');
+  assert.equal(marks[1].style.getPropertyValue('--c'), '#cccccc', 'and changed colours follow');
+
+  answer = () => ({ status: 204, body: '' });
+  await page.loadHighlights(true);
+  assert.deepEqual(lit(), [], '204 means no highlights');
+
+  // Toggled while a refresh is in flight: the stale reply is dropped and asked for again after the save.
+  let saved = false;
+  sent.length = 0;
+  answer = m => {
+    if (m.method === 'POST') {
+      saved = true;
+      return { status: 201, body: '{}' };
+    }
+
+    const r = saved ? reply(['1', 'f5d76e']) : reply();
+
+    if (sent.length === 1) {
+      page.toggleHighlight();
+    }
+    return r;
+  };
+  await page.loadHighlights(true);
+  assert.deepEqual(sent, ['GET', 'POST', 'GET']);
+  assert.deepEqual(lit(), ['1'], 'a refresh does not undo a highlight being saved');
+
+  answer = () => { page.turnTo('JHN.4'); return reply(); };
+  await page.loadHighlights(true);
+  assert.deepEqual(lit(), ['1'], 'a reply for the previous chapter is ignored');
+
+  for (const status of [401, 429, 500]) {
+    answer = () => ({ status, body: '' });
+    await page.loadHighlights(true); // a toast or sheet would throw
+    assert.equal(page.S.tok?.access, 't', `a background ${status} does not sign out`);
+  }
+
+  page.S.tok.exp = 0;
+  answer = () => ({ status: 401, body: '' });
+  await page.loadHighlights(true); // a refused refresh opens no sheet either
+  assert.equal(page.S.tok?.refresh, 'r');
+
+  sent.length = 0;
+  answer = m => (m.method === 'POST' ? { status: 200, body: '{"access_token":"t2","expires_in":3600}' } : reply());
+  await Promise.all([page.loadHighlights(true), page.loadHighlights(true)]);
+  assert.equal(sent.filter(x => x === 'POST').length, 1, 'simultaneous refreshes spend the refresh token once');
+  assert.equal(page.S.tok.access, 't2');
+
+  page.S.tok.exp = 0;
+  answer = m => { assert.notEqual(m.op, 'login', 'a background refresh never starts a sign-in'); throw new Error('offline'); };
+  await page.loadHighlights(true);
+  assert.equal(page.S.tok?.refresh, 'r', 'being offline does not sign out');
+
+  delete globalThis.window.webkit;
+}
+
 // ── Keys ─────────────────────────────────────────────────────────────────────
 const on = {};
 const bar = { classList: { on: false, toggle() { this.on = !this.on; return this.on; }, add() {}, remove() {} } };
