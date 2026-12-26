@@ -242,7 +242,9 @@ async function token(quiet = false) {
       await refreshTok();
       return S.tok.access;
     } catch (e) {
-      if (quiet) {
+      const refused = /^40[013] /.test(e.message); // YouVersion said no; anything else (offline, 429, 5xx) may work next time
+
+      if (quiet || !refused) {
         throw e;
       }
 
