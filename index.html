@@ -97,6 +97,15 @@
   #sheet .list .hit { display: block; width: 100%; box-sizing: border-box; padding: 8px; }
   #sheet .hit span { display: block; font: 16px/1.55 Avenir, -apple-system, sans-serif; }
   #sheet h4 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  @media (pointer: coarse) { #sheet input, #sheet textarea { font-size: 16px; } } /* iPhones zoom in on anything smaller */
+  /* Phones, upright or sideways: the keyboard covers the bottom of the page, so sheets hang under the heading and end above it.
+     --seen is the height the keyboard leaves visible (set at start-up). */
+  @media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+    #sheet { --top: calc(48px + env(safe-area-inset-top)); top: var(--top); bottom: auto; max-height: calc(var(--seen, 100vh) - var(--top) - 10px);
+             display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
+    #sheet > * { flex-shrink: 0; }
+    #sheet .list { flex-shrink: 1; min-height: 0; max-height: none; overscroll-behavior: contain; }
+  }
 
   html.lib-open { overflow: hidden; } /* the reader behind the library must not scroll */
   #lib { position: fixed; inset: 0; z-index: 4; overflow: auto; background: var(--bg); }
@@ -1303,6 +1312,12 @@ function start() {
 document.addEventListener('visibilitychange', refreshHighlights);
 addEventListener('focus', refreshHighlights);
 setInterval(refreshHighlights, 15000);
+
+// The on-screen keyboard shrinks only the visual viewport. Times scale, so pinch-zooming doesn't count as a keyboard.
+const seen = () => document.documentElement.style.setProperty('--seen', visualViewport.height * visualViewport.scale + 'px');
+
+seen();
+visualViewport.addEventListener('resize', seen);
 
 if (inApp()) {
   start();
