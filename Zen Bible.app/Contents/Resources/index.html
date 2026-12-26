@@ -153,6 +153,8 @@ let selectedAt = 0;
 const cache = new Map();
 const textCache = new Map();
 let hlQueue = Promise.resolve();
+let hlSeq = 0;
+let shown = ''; // the chapter on the page, "JHN.3"; pos moves ahead of it while the next one loads
 let notesPage = null; // '' = first page, null = no more pages
 let notesLoading = false;
 let libGen = 0;
@@ -162,11 +164,12 @@ if (S.focus === false) {
 }
 
 // ── API ──────────────────────────────────────────────────────────────────────
-async function api(method, path, { body, form, auth } = {}) {
+// quiet: a background request, which must never start a sign-in, sign out or open a sheet.
+async function api(method, path, { body, form, auth, quiet } = {}) {
   const headers = { 'X-YVP-App-Key': S.appKey };
 
   if (auth) {
-    headers.Authorization = 'Bearer ' + await token();
+    headers.Authorization = 'Bearer ' + await token(quiet);
   }
 
   if (body) {
@@ -183,15 +186,16 @@ async function api(method, path, { body, form, auth } = {}) {
     headers,
     body: form ? new URLSearchParams(form).toString() : body ? JSON.stringify(body) : null,
   });
-  if (r.status === 401 && auth) {
+
+  if (r.status === 401 && auth && !quiet) {
     delete S.tok;
     save();
   }
 
   // A rate-limited or rejected app key can't be fixed by retrying: ask for another one.
-  if (r.status === 429) {
+  if (r.status === 429 && !quiet) {
     setup('YouVersion is rate-limiting this app key. Paste a new key, or press esc and try again later.');
-  } else if (r.status === 401 && !auth) {
+  } else if (r.status === 401 && !auth && !quiet) {
     setup('YouVersion rejected this app key. Paste a valid one.');
   }
 
@@ -208,7 +212,8 @@ async function send(req) {
     return native({ op: 'fetch', ...req });
   }
 
-  const r = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body });
+  const cache = req.headers.Authorization ? 'no-store' : 'default'; // account data changes elsewhere: never reuse an old reply
+  const r = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body, cache });
   return { status: r.status, body: await r.text() };
 }
 
@@ -217,20 +222,38 @@ function setTok(j) {
   save();
 }
 
-async function token() {
+// One refresh at a time, shared by every waiting request: a refresh token may only work once.
+let refreshing = null;
+
+function refreshTok() {
+  const form = { grant_type: 'refresh_token', refresh_token: S.tok.refresh, client_id: S.appKey };
+
+  refreshing ??= api('POST', '/auth/token', { form, quiet: true }).then(setTok).finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function token(quiet = false) {
   if (S.tok && Date.now() < S.tok.exp) {
     return S.tok.access;
   }
 
   if (S.tok?.refresh) {
     try {
-      setTok(await api('POST', '/auth/token', { form: { grant_type: 'refresh_token', refresh_token: S.tok.refresh, client_id: S.appKey } }));
+      await refreshTok();
       return S.tok.access;
-    } catch {
+    } catch (e) {
+      if (quiet) {
+        throw e;
+      }
+
       // Refresh token expired or revoked: fall through to a fresh browser sign-in.
       delete S.tok;
       save();
     }
+  }
+
+  if (quiet) {
+    throw new Error('not signed in');
   }
 
   if (!inApp()) {
@@ -267,6 +290,7 @@ async function load(b, c, want = 'first') {
   }
 
   $('main').innerHTML = cache.get(key);
+  shown = key;
   verses = [...new Set([...document.querySelectorAll('main .yv-v[v]')].map(e => e.getAttribute('v')))];
 
   anchor = null;
@@ -378,30 +402,56 @@ function parseRef(s) {
 }
 
 // ── Highlights & notes (need sign-in) ────────────────────────────────────────
-async function loadHighlights() {
-  const key = `${pos.b}.${pos.c}`;
+// Makes the page match YouVersion: adds, recolours and removes. quiet: a background refresh, which keeps its errors to itself.
+async function loadHighlights(quiet = false) {
+  const my = ++hlSeq;
+  const key = shown;
 
-  if (!S.tok) {
+  if (!S.tok || !key) {
     return; // reading never forces a sign-in
   }
 
   try {
-    const r = await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=${key}`, { auth: true });
+    const queue = hlQueue;
+    await queue; // let our own changes reach YouVersion first, or its reply would undo them on the page
 
-    if (key !== `${pos.b}.${pos.c}`) {
-      return;
+    const r = await api('GET', `/v1/highlights?bible_id=${BIBLE}&passage_id=${key}`, { auth: true, quiet });
+
+    if (my !== hlSeq || key !== shown) {
+      return; // a newer refresh or chapter took over
     }
 
-    for (const h of r?.data || []) {
-      spans(String(h.passage_id).split('.')[2] ?? '').forEach(e => {
-        e.classList.add('hl');
-        e.style.setProperty('--c', '#' + h.color);
+    if (queue !== hlQueue) {
+      return loadHighlights(quiet); // a highlight was toggled meanwhile, so this reply may be out of date
+    }
+
+    // YouVersion lists one colour per verse, never ranges.
+    const colors = new Map((r?.data || []).map(h => [String(h.passage_id).split('.')[2], h.color]));
+
+    for (const v of verses) {
+      const color = v.split('-').map(n => colors.get(n)).find(Boolean); // "4-5": verses the NIV prints as one
+
+      spans(v).forEach(e => {
+        e.classList.toggle('hl', !!color);
+
+        if (color) {
+          e.style.setProperty('--c', '#' + color);
+        }
       });
     }
 
     syncBar();
   } catch (e) {
-    toast(e.message);
+    if (!quiet) {
+      toast(e.message);
+    }
+  }
+}
+
+// Picks up highlights made in the YouVersion app while a chapter stays open.
+function refreshHighlights() {
+  if (document.visibilityState === 'visible') {
+    void loadHighlights(true);
   }
 }
 
@@ -1207,6 +1257,11 @@ function start() {
   void load(pos.b, pos.c, pos.v);
   toast(matchMedia('(pointer: coarse)').matches ? 'Scroll to read · swipe for chapters' : '? for keys');
 }
+
+// ponytail: YouVersion's highlights API has no push, so ask again on return and every 15 s while visible. Raise it if the key gets rate-limited.
+document.addEventListener('visibilitychange', refreshHighlights);
+addEventListener('focus', refreshHighlights);
+setInterval(refreshHighlights, 15000);
 
 if (inApp()) {
   start();
