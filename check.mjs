@@ -200,6 +200,41 @@ for (const fail of [false, true]) {
   delete globalThis.window.webkit;
 }
 
+// ── Renewing the sign-in: only a refusal signs out ──────────────────────────
+for (const [what, status, kept] of [['offline', 0, true], ['rate-limited', 429, true], ['outage', 503, true], ['refused', 400, false], ['rejected', 401, false]]) {
+  const ops = [];
+
+  globalThis.__native = async m => {
+    ops.push(m.op);
+
+    if (m.op === 'login') {
+      return '{"access_token":"new","refresh_token":"r2","expires_in":3600}';
+    }
+
+    if (!status) {
+      throw new Error('The Internet connection appears to be offline.');
+    }
+    return { status, body: '{}' };
+  };
+
+  const page = run(`
+    window.webkit = { messageHandlers: { native: { postMessage: m => globalThis.__native(m) } } };
+    S.appKey = 'k'; S.tok = { access: 'old', refresh: 'r', exp: 0 };
+    toast = () => {};
+    setup = () => { throw new Error('unexpected sheet'); };
+    return { token, S };`);
+
+  if (kept) {
+    await assert.rejects(page.token(), undefined, `${what}: the request fails`);
+    assert.equal(page.S.tok?.refresh, 'r', `${what}: the sign-in is kept`);
+  } else {
+    assert.equal(await page.token(), 'new', `${what}: asks for a fresh sign-in`);
+  }
+
+  assert.equal(ops.includes('login'), !kept, what);
+  delete globalThis.window.webkit;
+}
+
 // ── Keys ─────────────────────────────────────────────────────────────────────
 const on = {};
 const bar = { classList: { on: false, toggle() { this.on = !this.on; return this.on; }, add() {}, remove() {} } };
