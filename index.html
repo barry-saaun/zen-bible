@@ -71,6 +71,12 @@
 
   #ref button { all: unset; pointer-events: auto; cursor: pointer; padding: 4px 10px; border-radius: 6px; }
   #ref button:hover { color: var(--ink); }
+  /* Touch screens: a finger-sized heading, with a chevron to say it opens the book search. */
+  @media (pointer: coarse) {
+    #ref { padding: env(safe-area-inset-top) 0 14px; }
+    #ref button { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 18px; }
+    #ref button::after { content: ""; width: 5px; height: 5px; margin-top: -4px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: .7; }
+  }
 
   #bar, #pill { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; display: flex; gap: 2px; padding: 4px;
                 border-radius: 999px; background: var(--panel); box-shadow: 0 4px 20px rgba(0,0,0,.12); opacity: 0; pointer-events: none; transition: opacity .4s; }
