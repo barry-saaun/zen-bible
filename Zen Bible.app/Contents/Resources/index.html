@@ -37,6 +37,11 @@
     body { font-size: 18px; line-height: 1.7; }
     main { padding: calc(12vh + env(safe-area-inset-top)) 22px 50vh; }
   }
+  /* A chapter on its way: one breathing dot, there from the first frame because most loads take under a second. */
+  main[aria-busy=true]::before { content: ""; position: fixed; left: 50%; top: 45%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
+               background: color-mix(in srgb, var(--ink) 55%, var(--dim)); animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { main[aria-busy=true]::before { animation: none; } }
   main .yv-v { transition: color .3s, background-color .3s; cursor: default;
                -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   body.focus main { color: var(--dim); }
@@ -278,19 +283,28 @@ async function load(b, c, want = 'first') {
   Object.assign(pos, { b, c });
   $('#ref button').textContent = `${book(b)[1]} ${c} · NIV`;
 
+  if (!cache.has(key)) {
+    clearPage();
+  }
+
   try {
     if (!cache.has(key)) {
       const r = await api('GET', `/v1/bibles/${BIBLE}/passages/${key}?format=html&include_headings=true&include_notes=false`);
       cache.set(key, transformBibleHtmlForBrowser(r.content).html);
     }
   } catch (e) {
-    return toast(e.message.startsWith('403') ? 'This app key has no NIV licence yet. Accept it in the YouVersion Platform portal.' : e.message);
+    if (my === seq) {
+      $('main').setAttribute('aria-busy', 'false');
+      $('main').textContent = e.message.startsWith('403') ? 'This app key has no NIV licence yet. Accept it in the YouVersion Platform portal.' : e.message;
+    }
+    return;
   }
 
   if (my !== seq) {
     return; // a newer chapter was requested meanwhile
   }
 
+  $('main').setAttribute('aria-busy', 'false');
   $('main').innerHTML = cache.get(key);
   shown = key;
   verses = [...new Set([...document.querySelectorAll('main .yv-v[v]')].map(e => e.getAttribute('v')))];
@@ -302,6 +316,21 @@ async function load(b, c, want = 'first') {
   scrollTo(0, 0);
   focusVerse('auto');
   void loadHighlights();
+}
+
+// Empties the page while a chapter loads, so the old text (and its selection) never sits under the new heading.
+function clearPage() {
+  $('main').setAttribute('aria-busy', 'true');
+  $('main').textContent = '';
+
+  shown = '';
+  verses = [];
+  idx = 0;
+  anchor = null;
+  picked = false;
+
+  scrollTo(0, 0);
+  syncPill();
 }
 
 // scroll: how to bring the verse to mid-screen ('smooth', or 'auto' to jump), or 'none' to leave the page where it is.
@@ -349,6 +378,10 @@ const syncBar = () => {
 
 // Move one verse. With extend, grow the selection instead (within this chapter: passages can't span chapters).
 function step(d, extend = false) {
+  if (!verses.length) {
+    return; // still loading: don't skip past the chapter
+  }
+
   const n = idx + d;
   const inside = n >= 0 && n < verses.length;
 

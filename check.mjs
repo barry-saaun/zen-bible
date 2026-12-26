@@ -235,6 +235,61 @@ for (const [what, status, kept] of [['offline', 0, true], ['rate-limited', 429, 
   delete globalThis.window.webkit;
 }
 
+// ── Loading a chapter ────────────────────────────────────────────────────────
+{
+  const main = { ...el(), attrs: {}, innerHTML: 'old chapter', setAttribute(k, v) { this.attrs[k] = v; }, set textContent(t) { this.innerHTML = t; } };
+  const ref = { textContent: '' };
+  const qs = document.querySelector;
+  const waiting = [];
+
+  document.querySelector = s => (s === 'main' ? main : s === '#ref button' ? ref : qs(s));
+  globalThis.scrollTo = () => {};
+  globalThis.transformBibleHtmlForBrowser = html => ({ html });
+  globalThis.__native = m => new Promise((ok, no) => waiting.push({ url: m.url, ok: content => ok({ status: 200, body: JSON.stringify({ content }) }), no }));
+
+  const page = run(`
+    window.webkit = { messageHandlers: { native: { postMessage: m => globalThis.__native(m) } } };
+    S.appKey = 'k'; delete S.tok; shown = '1KI.9'; verses = ['1', '2']; idx = 1; picked = true;
+    focusVerse = () => {};
+    return { load, step, toggleHighlight, state: () => ({ verses, picked, shown }) };`);
+  const busy = () => main.attrs['aria-busy'] === 'true';
+
+  const ten = page.load('1KI', 10);
+  assert.equal(ref.textContent, '1 Kings 10 · NIV', 'the heading changes at once');
+  assert.equal(main.innerHTML, '', 'and the old text goes with it');
+  assert.equal(busy(), true);
+  assert.deepEqual(page.state(), { verses: [], picked: false, shown: '' });
+
+  page.toggleHighlight();
+  page.step(1);
+  assert.equal(waiting.length, 1, 'no highlight or chapter skip while loading');
+
+  const eleven = page.load('1KI', 11); // moved on before chapter 10 arrived
+  waiting[0].no(new Error('offline'));
+  await ten;
+  assert.equal(main.innerHTML, '', 'an abandoned chapter\'s error stays off the page');
+  assert.equal(busy(), true, 'and the newer one is still loading');
+
+  waiting[1].ok('chapter 11');
+  await eleven;
+  assert.equal(main.innerHTML, 'chapter 11');
+  assert.equal(busy(), false);
+
+  const twelve = page.load('1KI', 12);
+  waiting[2].no(new Error('offline'));
+  await twelve;
+  assert.equal(main.innerHTML, 'offline', 'a failed chapter says why');
+  assert.equal(busy(), false, 'and stops the dot');
+
+  const again = page.load('1KI', 11);
+  assert.equal(busy(), false, 'a chapter already loaded shows no dot');
+  await again;
+  assert.equal(main.innerHTML, 'chapter 11');
+
+  document.querySelector = qs;
+  delete globalThis.window.webkit;
+}
+
 // ── Keys ─────────────────────────────────────────────────────────────────────
 const on = {};
 const bar = { classList: { on: false, toggle() { this.on = !this.on; return this.on; }, add() {}, remove() {} } };
