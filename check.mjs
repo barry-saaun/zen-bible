@@ -290,6 +290,45 @@ for (const [what, status, kept] of [['offline', 0, true], ['rate-limited', 429, 
   delete globalThis.window.webkit;
 }
 
+// ── Focus on / off ───────────────────────────────────────────────────────────
+{
+  const label = { textContent: '' };
+  const cls = {};
+  const { body, querySelectorAll: qsa } = document;
+
+  document.body = { classList: { toggle: (c, on) => { cls[c] = on; }, add() {}, remove() {} } };
+  document.querySelectorAll = s => (s === '.focusbtn' ? [label] : []);
+  globalThis.CSS = { escape: String };
+
+  const boot = saved => {
+    localStorage.zen = saved;
+    return run(`verses = ['1', '2', '3']; return { toggleFocus, step };`);
+  };
+
+  boot('{}');
+  assert.equal(cls.focus, true, 'focus is on by default');
+  assert.equal(label.textContent, 'Unfocus');
+
+  boot('{}').toggleFocus();
+  assert.equal(cls.focus, false);
+  assert.equal(label.textContent, 'Focus');
+
+  cls.focus = undefined;
+  const page = boot(localStorage.zen);
+  assert.equal(cls.focus, false, 'the choice survives a restart');
+  assert.equal(label.textContent, 'Focus');
+
+  page.step(1);
+  assert.equal(cls.marked, true, 'stepping marks the verse, so it can be seen with focus off');
+
+  page.toggleFocus();
+  assert.equal(cls.focus, true, 'and it turns back on');
+
+  delete localStorage.zen;
+  document.body = body;
+  document.querySelectorAll = qsa;
+}
+
 // ── Keys ─────────────────────────────────────────────────────────────────────
 const on = {};
 const bar = { classList: { on: false, toggle() { this.on = !this.on; return this.on; }, add() {}, remove() {} } };

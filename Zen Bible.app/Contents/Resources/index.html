@@ -71,6 +71,12 @@
 
   #ref button { all: unset; pointer-events: auto; cursor: pointer; padding: 4px 10px; border-radius: 6px; }
   #ref button:hover { color: var(--ink); }
+  /* Touch screens: a finger-sized heading, with a chevron to say it opens the book search. */
+  @media (pointer: coarse) {
+    #ref { padding: env(safe-area-inset-top) 0 14px; }
+    #ref button { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 18px; }
+    #ref button::after { content: ""; width: 5px; height: 5px; margin-top: -4px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: .7; }
+  }
 
   #bar, #pill { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; display: flex; gap: 2px; padding: 4px;
                 border-radius: 999px; background: var(--panel); box-shadow: 0 4px 20px rgba(0,0,0,.12); opacity: 0; pointer-events: none; transition: opacity .4s; }
@@ -91,6 +97,15 @@
   #sheet .list .hit { display: block; width: 100%; box-sizing: border-box; padding: 8px; }
   #sheet .hit span { display: block; font: 16px/1.55 Avenir, -apple-system, sans-serif; }
   #sheet h4 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  @media (pointer: coarse) { #sheet input, #sheet textarea { font-size: 16px; } } /* iPhones zoom in on anything smaller */
+  /* Phones, upright or sideways: the keyboard covers the bottom of the page, so sheets hang under the heading and end above it.
+     --seen is the height the keyboard leaves visible (set at start-up). */
+  @media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+    #sheet { --top: calc(48px + env(safe-area-inset-top)); top: var(--top); bottom: auto; max-height: calc(var(--seen, 100vh) - var(--top) - 10px);
+             display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
+    #sheet > * { flex-shrink: 0; }
+    #sheet .list { flex-shrink: 1; min-height: 0; max-height: none; overscroll-behavior: contain; }
+  }
 
   html.lib-open { overflow: hidden; } /* the reader behind the library must not scroll */
   #lib { position: fixed; inset: 0; z-index: 4; overflow: auto; background: var(--bg); }
@@ -130,7 +145,7 @@
 <script src="bible-html.js"></script>
 <script>
 const BIBLE = 111;            // NIV
-const COLOR = 'f5d76e';       // highlight colour: 6 lowercase hex digits, no '#'
+const COLOR = 'ffc66f';       // highlight colour: 6 lowercase hex digits, no '#'
 const BOOKS = [["GEN","Genesis","Gen",50],["EXO","Exodus","Exod",40],["LEV","Leviticus","Lev",27],["NUM","Numbers","Num",36],["DEU","Deuteronomy","Deut",34],["JOS","Joshua","Josh",24],["JDG","Judges","Judg",21],["RUT","Ruth","Ruth",4],["1SA","1 Samuel","1Sam",31],["2SA","2 Samuel","2Sam",24],["1KI","1 Kings","1Kgs",22],["2KI","2 Kings","2Kgs",25],["1CH","1 Chronicles","1Chr",29],["2CH","2 Chronicles","2Chr",36],["EZR","Ezra","Ezra",10],["NEH","Nehemiah","Neh",13],["EST","Esther","Esth",10],["JOB","Job","Job",42],["PSA","Psalms","Ps",150],["PRO","Proverbs","Prov",31],["ECC","Ecclesiastes","Eccl",12],["SNG","Song of Songs","Song",8],["ISA","Isaiah","Isa",66],["JER","Jeremiah","Jer",52],["LAM","Lamentations","Lam",5],["EZK","Ezekiel","Ezek",48],["DAN","Daniel","Dan",12],["HOS","Hosea","Hos",14],["JOL","Joel","Joel",3],["AMO","Amos","Amos",9],["OBA","Obadiah","Obad",1],["JON","Jonah","Jonah",4],["MIC","Micah","Mic",7],["NAM","Nahum","Nah",3],["HAB","Habakkuk","Hab",3],["ZEP","Zephaniah","Zeph",3],["HAG","Haggai","Hag",2],["ZEC","Zechariah","Zech",14],["MAL","Malachi","Mal",4],["MAT","Matthew","Matt",28],["MRK","Mark","Mark",16],["LUK","Luke","Luke",24],["JHN","John","John",21],["ACT","Acts","Acts",28],["ROM","Romans","Rom",16],["1CO","1 Corinthians","1Cor",16],["2CO","2 Corinthians","2Cor",13],["GAL","Galatians","Gal",6],["EPH","Ephesians","Eph",6],["PHP","Philippians","Phil",4],["COL","Colossians","Col",4],["1TH","1 Thessalonians","1Thes",5],["2TH","2 Thessalonians","2Thes",3],["1TI","1 Timothy","1Tim",6],["2TI","2 Timothy","2Tim",4],["TIT","Titus","Titus",3],["PHM","Philemon","Phlm",1],["HEB","Hebrews","Heb",13],["JAS","James","Jas",5],["1PE","1 Peter","1Pet",5],["2PE","2 Peter","2Pet",3],["1JN","1 John","1John",5],["2JN","2 John","2John",1],["3JN","3 John","3John",1],["JUD","Jude","Jude",1],["REV","Revelation","Rev",22]];
 
 const $ = s => document.querySelector(s);
@@ -1297,6 +1312,12 @@ function start() {
 document.addEventListener('visibilitychange', refreshHighlights);
 addEventListener('focus', refreshHighlights);
 setInterval(refreshHighlights, 15000);
+
+// The on-screen keyboard shrinks only the visual viewport. Times scale, so pinch-zooming doesn't count as a keyboard.
+const seen = () => document.documentElement.style.setProperty('--seen', visualViewport.height * visualViewport.scale + 'px');
+
+seen();
+visualViewport.addEventListener('resize', seen);
 
 if (inApp()) {
   start();
